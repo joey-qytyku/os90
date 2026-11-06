@@ -1,0 +1,1 @@
+clang -D__TESTING_LIBC parseint.c -Wall -Wextra && ./a.out
