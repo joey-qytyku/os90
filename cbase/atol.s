@@ -1,0 +1,1 @@
+atol: jmp atoi

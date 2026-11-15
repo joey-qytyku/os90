@@ -1,11 +1,17 @@
 # OS/90 C Library
 
 Author: Joey Qytyku
-License: BSD 3-clause
+License: ISC
 
 ## About the C Library
 
-The source layout is mostly traditional, with one file for each function whenever possible.
+OS/90 has a C library. It doesn't a name of its own, it is just part of the OS.
+
+Unlike software from the 90's, it aims to be genuinely standards-compliant and correct for all features implemented. Not reasonably compliant, but fully compliant or it isn't included. Incomplete is always better than incorrect.
+
+It is also very minimal and lacks some features deliberately. For instance, there are no locales except C, no multi-byte character support, and zero wide character functions whatsoever.
+
+OS/90 aims for compliance with C99 minus the C95 library additions, and does not include the math library (porting and linking the DJGPP library is an alternative).
 
 ## Build process and significant defines
 
@@ -14,9 +20,23 @@ List of macro definitions:
 * `__TESTING_LIBC`: Allows the insertion of a `main` function for testing
 
 The result can be:
-* libc.a
-* libcnf.a (no float)
-* libc.dll (dynamic library)
+
+* `cbase.a`: Minimal freestanding C library with no floating point
+* `crt.dll`: Full C runtime
+
+There is no support for static linking the C runtime library and no plans to.
+
+### Complier options and requirements
+
+`char` must be unsigned. This can be enabled with `-funsigned-char` if not already on. Some code is portable and does not assume this, but is required by the ABI.
+
+SysV calling conventions and data layouts must be used and not be altered by any switch. Symbols must _not_ be prefixed with an underscore.
+
+## Float-sensitive and float only
+
+Anything that cannot work without a floating point unit is part of the CRT and not the C base. Freestanding variants of printf and scanf can have float features disabled.
+
+These specific modules can be compiled more than once to build the CRT and the base.
 
 ## Integrated Test Suites
 
@@ -41,14 +61,6 @@ Extensions that are always safe to use:
 - Compound statement/expr, which has been in GCC since the 80's.
 - `__asm__` for symbol names
 - Most inline assembler constraints, but no flag outputs
-
-### Function names
-
-All exported functions are declared with a leading underscore which is removed using objcopy.
-
-## Float-sensitive and float only
-
-Modules containing code that cannot work at all without an FPU are in the `fltonly` folder. If they can work with or without it, but potentially missing features, it is in `fltsens` for float-sensitive.
 
 ## Notes about C++
 

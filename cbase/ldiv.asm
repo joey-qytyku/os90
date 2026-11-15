@@ -1,0 +1,1 @@
+ldiv: jmp "div"

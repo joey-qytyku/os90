@@ -1,7 +1,8 @@
 /* Copyright 2026 Joey Qytyku */
+/* SPDX-License-Identifier: ISC */
 
         .section .text
-        .globl _stpcpy
+        .globl stpcpy
         .align 4
 stpcpy:
         mov     %esi,%ecx

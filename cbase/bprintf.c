@@ -1,3 +1,6 @@
+/* Copyright 2025-2026 Joey Qytyku
+   SPDX-License-Identifier: ISC */
+
 #include <string.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -349,6 +352,7 @@ char* Ftox(
       Also, the idea of using long double for everything doesn't work because
       %a converts both differently. */
 
+   /* FLAG: This is probably wrong. We don't shift by one, but by 4. */
    if (_exponent == 0)
    {
       while ((mant >> 63) == 0)

@@ -1,6 +1,5 @@
 /* Copyright 2026 Joey Qytyku
-   SPDX-License-Identifier: ISC */
-
+/* SPDX-License-Identifier: ISC */
 
         .globl memcpy
         .section .text

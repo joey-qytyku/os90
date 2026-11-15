@@ -2,6 +2,9 @@
 
 ## Memory manager
 
+> Will I support paged memory?
+> It is kind of important, esp because disks were not that slow back then.
+
 ## OS/90 Kernel Mode Transition Sequencing
 
 Most kernels have a basic trap frame method of saving the user's registers and only one active context is maintained. OS/90 is no different, but it has a few special requirements required for implementing an operating system like DOS in a virtualized subsystem, and also to implement interrupt handling within schedulable entities.
@@ -17,15 +20,7 @@ Fundamentally, the OS uses a stack data structure for each thread to simulate th
 
 ### Hardware Interrupts
 
-> Why not switch to a different thread though? Well, because it is a microkernel. But keep in mind this does have downsides. The most major is the unpredictable latency, unless I work around it in the scheduler.
-
-> FLAG: The problem with scheduling an interrupt to execute after a system entry is that it is totally unusable for hardware interrupts.
-
-> Not necessarily. It requires perhaps one more ms granted to the thread. This should be possible even with counters, since it just adds one.
-
-Because OS/90 uses a microkernel, all interrupts are generally handled in ring-3. Handlers can overlap because of non-specific EOI signals, and they can access virtual memory. To the programmer they behave like UNIX signals. IOPL is elevated to allow sending an EOI until an IRET instruction.
-
-When a hardware interrupt occurs, the thread is compelled by the kernel to continue execution at a handler. The thread is switched to 32-bit protected mode. Because the IRET instruction is not privileged, this requires using a thunk.
+When a hardware interrupt occurs, the thread is compelled by the kernel to continue execution at a handler. The handlers are always in 32-bit ring-9 protected mode. They can schedule a simulated interrupt for any thread by pushing to the service stack.
 
 > The scheduler calls specialized routines for modes and rings.
 
@@ -43,12 +38,12 @@ struct sste {
 ```
 
 The stack entry type can be:
-* SSTE_Kernel: On interrupt return, go to kernel continuation
+* SSTE_KERNEL: On interrupt return, go to kernel continuation
     - Use case -- we want the kernel to call userspace, user returns
 * SSTE_V86: On interrupt return, go to virtual 8086 mode
 * SSTE_PM:
-* SSTE_Irq:
-* SSTE_VIrq:
+* SSTE_IRQ:
+* SSTE_VIRQ:
 
 ### Examples
 
@@ -67,7 +62,3 @@ The flow of this operation will be:
     - Is it a real mode callback
         - Yes
     - Kernel
-
-> Even if interrupts are like UNIX signals, how do I know that they are safe to make system calls or access paged memory? There are cases in which there could be serious reentrancy problems.
-
-> Not really. The ISR isn't reentrant, and the HW has its line masked.

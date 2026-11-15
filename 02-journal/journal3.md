@@ -4051,3 +4051,441 @@ Basically, if I want to interpret the exponent as the location of the dot, it is
 For the number 255, I get the mantissa `ff00000000000000` (tested on x86).
 
 The point is that it is quite simple. 0.5 is `8000000000000000`.
+
+# 6 November 2026
+
+A function is causing a segmentation fault that shouldn't be. It crashes on entry, before it even touches memory.
+
+Maybe the call stack is corrupted? I would not assume miscompilation first.
+
+No, it was a mistake, now fixed.
+
+## Fixing it
+
+The multiplication algorithm may very well be wrong since it does not return reasonable results. I do not remember testing it, although the division one certainly works.
+
+If it is wrong, I will cerainly fix it, since it will break the rest of the algorithm.
+
+It seems to be correct.
+
+It doesn't seem to be trapping the first digit.
+
+In that case, it may be due to incorrect copying, since the double format has the implicit bit but x87 does not. The invisibility of that bit is the reason why I cannot seem to trap it.
+
+However, the algorithm is right. That isn't the issue. It is probably due to the copying being wrong.
+
+That is probably the case.
+
+None of the limbs are non-zero. I need to review the code.
+
+Bit copy is correct, I just tested it separately.
+
+## How to copy correctly
+
+First of all, I need to filter the fraction component. I have a case where it is too big and so the fraction is zero. What about a fraction that is very small?
+
+What I shift from the significand, I must give back to its position.
+
+Okay, I can said insane nonsense that contradicts correct things I have said before. To be clear, every normal nonzero has the J bit enabled. It is practically irrelevant except so far as the decimal point being offset directly after it. I have demonstrated this and tested it too. It is actually an easier format to understand becuase it does not have the implicit convention.
+
+That means it is CRITICAL to not mask or remove the whole bit. Doing so will destroy the number.
+
+The solution is to split. Then the normalized value can be copied easily. But split the number into the whole and the fraction. Then there are more guarantees to work with, and I don't have to check things.
+
+There are extrema in which the exponent tells us that one of the parts is zero. In that case, we set the significand to zero (the rest should not matter at all).
+
+It should be possible to do it with float itself. The extrema are two cases but for the rest, the integer component can be represented in 64 bits. Can I use subtraction without loss?
+
+Okay, but do I really even need to care about non-extrema at all? I should be able to use trivial digit-peeling solutions if the number is non-extreme, and if it is, the number has only one meaningful component that is normalized by hardware.
+
+I hear that some algorithms use division by 5. This makes sense because it can be then converted after. If base-2 can be converted to base-16, then the same principle should hold for base-5 to base-10.
+
+I tested this and confirmed it is true. I can generate BCD and then iterate over them to accumulate the components. It loses no accuracy and generates to decimal trail.
+
+An example of this affect is the following:
+```
+printf("%.10f\n", 30332133.0 / 10);
+```
+
+No it does not work. Counterexample:
+```
+printf("%.10f\n", 30332133.0 / 5);
+```
+
+The whole component is just a 64-bit integer and can be casted.
+
+It is multiplication by 5 that works without loss.
+
+# 7 November 2026
+
+Why bother though? The operations should be without loss.
+
+I would need a concrete example.
+
+Example:
+```
+printf("%Lf\n", 0xFFFFFFFFFFFFFFFFp0L);
+```
+
+This number is printed exactly. It is the largest unsigned 64-bit value.
+
+What? I was over this. The whole component is just casted.
+
+I am talking about the fraction. Is there inaccuracy from multiplying?
+
+The answer is that there shouldn't be at all, so long as there are bits to represent it. If there is a whole number component, however, there will certainly be loss.
+
+The operations on x87 are based on IEEE and they are essentially binary multiplications.
+
+However, I probably don't have to digit peel using float anyway. I can use simple shifting.
+
+For extrema, I can rely on a normalized integer or fraction being copyable to the big integer.
+
+Can I losslessly subtract the whole component and just have the normalized fraction?
+
+It should be completely without loss. I can ask an LLM about it, but it is basically just binary subtraction that should result in zero, and the normalized result will be successfully split.
+
+There is never a need to convert both the fraction and whole because extrema have the decimal point outside of the number itself.
+
+Splitting only matters if there are both components, and only has to be done for extremes.
+
+## Multipying by 10, does it work?
+
+I may ask ChatGPT about this, since I am quite sure that splitting works fine.
+
+Is multiplication by 10 accurate?
+
+As in, the bit-relative movement of the dot? Probably not.
+
+If I split it though, I can perform chained multiplication with fixed point, but in a more restricted context.
+
+IDK, simple digit peeling is concerning and could have off by one corner cases. It is usually better
+
+Multiplying be a whole number should incur zero loss, but there could be a case where it does not.
+
+I can subtract what is being peeled to never lose any bits. It is, however, not very fast.
+
+I can also perform multiplication by 10 with carry propagation to avoid any flops at all. It requires 3 DWORDs or 12 bytes. It can even be done within the registers. The code I have can be adapted to it.
+
+Once splitting is done, I can easily fit it wherever.
+
+Actually, there is no need for carrying out to another one. THat is done by the procedure.
+
+For integer conversion, I should mention that it is possible to do it for 64-bit and 32-bit conversions. Only being able to return a 32-bit result is more of an architectural limitation of x86 and can be bypassed by using long division methods, since the divisor is still 32-bit.
+
+It isn't that important right now, though.
+
+I can use repeated multiplications by 10 to peel the digits with no risk of loss using multiplicative carry. This phase is not concerned with precision and only exists to accurately stringify the values.
+
+I also do not need to allocate memory for any of these values. In fact, the result can be in the output structure.
+
+Also, any memory allocation should be eliminated from the interface. There should actually be an dtoa function, along with perhaps ldotsn for scientific notation. If memory is allocated, it should only be temporary.
+
+The new structure will be:
+- convert_average
+- convert_small
+- convert_large
+
+## The multiplication loop
+
+I will convert each digit, but this requires a different method of conversion.
+
+It isn't a big deal. I would allocate a sufficiently-sized buffer and start writing things relative to the center.
+
+The fraction converts forward, the whole converts backward.
+
+I should actually use two buffers, since I need to anyway. They should both be 20 bytes including null-terminators (then I use strcpy or strcat, it isn't that performance critical).
+
+The actual bound that goes out of range is 64, since it would require 65 bits to store everything. I should mention that %a does not give the real binary exponent.
+
+## The data flow
+
+It will be like this:
+1. The float
+2. The temporary character buffer, and pointer/size (or maybe ptr span) for both components
+3. The final output to the printf buffer
+
+The second is easier if I condense the whole process into one function. I should probably use sizes so that memcpy can be used.
+
+It is possible to know how approximately how many limbs and how many charatcers are needed, but I want to focus on a correct solution before the efficient one.
+
+If I output a decimal point in the intermediate format, it is fine, since it makes it easier to handle %f. For %g I think I have to count digits before the decimal point, so I should use the standard decimal format but with leading and trailing zeroes possible.
+
+Each printf conversion type has non-trivial rules that I want isolated from this.
+
+## Continued
+
+The number can have leading or trailing zeroes, and it will have a period. This is important for converting to exponential form, and also for rounding, where a zero must succeed a precise value to decide if rounding is correct.
+
+Rounding in base-10 is not the same as rounding is base-2. It requires iteration too to perform an addition with a carry.
+
+Is there another way to round? No.
+
+Rounding is required by the standard. I won't bother to consider fenv since glibc doesn't do it either.
+
+## Are my assumptions valid?
+
+Consider:
+```
+printf("%.80Lf", 789.55L);
+```
+
+My float formatter does not print this exactly. glibc outputs this:
+```
+789.55555555499999997870474999217549338936805725097656250000000000000000000000000000
+```
+
+This is much longer than what I got.
+
+I suspect there is something wrong with the fraction extraction method. It should be without loss of any kind.
+
+Maybe, but that number is very long. The tail is 52 characters which far exceeds what a 64-bit value can represent.
+
+I think the problem is tha this number would be considered extreme.
+
+It wasn't though, and I could not have converted it correctly.
+
+I think the root of the problem is that 0.5555 is not accurately represented in the float value.
+
+Well, mine is not "wrong" but one must understand that the decimal digits that the number should be converted to don't actually live in the significand in any way.
+
+It is just an approximation of sums. 1/1, 1/2, 1/4, 1/8, all multiplied by the bit and added together.
+
+Do these numbers incur loss in decimal?
+
+They do not. They are all stored exactly, and are representable exactly in decimal form.
+
+The solution could be to add more bits.
+
+It doesn't seem to work, and it actually shouldn't either.
+
+So what is the solution?
+
+I don't think the approach I came up with is necessarily "wrong" but it overlooks the important property of base-2 to base-10 for fractions.
+
+I can of course give up, since it may take a lot of memory to perform for values that are not even significant in calculations.
+
+Fixed point isn't the issue here. What needs to happen is addition with carry. That means precision will be important for performance. We cannot feasible convert the whole number since that will be quite costly.
+
+How do I even do that though?
+
+Whatever I do, I only have to do it once. I could even cache these values.
+
+> Reverse the bits and reciprocal?
+
+Reversing makes no sense, but I suppose I can perform a reciprocal operation on the sum.
+
+Is the idea to somehow turn the fractional component into what it is read as?
+
+I could divide 1 by the significand, but that is already what it represents, and will just be the same as fixed point.
+
+This has to be done correctly.
+
+## strtol
+
+I should go back to this function. For printf, I think the whole is more important than the fraction, but if there is an reasonably simply way to get a proper decimal result, I should do it.
+
+Writing a C library in general is not that hard in 2026 because of genAI but also because there are countless open-source implementations of it, and the C language and library standard are over three decades old. It is basically boilerplate that has been done countless times.
+
+POSIX is more complicated because it has regular expressions, but those are such an old technology based on very fundamental computing concepts. What benefit comes from doing them again? Nothing, besides at least having them.
+
+I considered simply porting a library like newlib for example. In fact, I can always do so since it will obviously be more complete for porting certain software.
+
+In theory, musl can also be ported with significant changes and partial UNIX compatibility. I believe it works on macOS and BSD.
+
+The point is that writing a C library isn't very interesting and has been done many times. But it is necessary for OS/90 and its goal of originality.
+
+Ultimately, we are all bound to externally-imposed standards so it is what it is. Once that it done, creativity decides the rest. And I have had quite a time that I do not at all regret trying to piece together the standards that made DOS and Windows.
+
+# 9 November 2026
+
+## GOT IT
+
+ChatGPT found that the error was in the loop iteration statement. I wrote it as a termination condition instead of the continuation one, for some reason.
+
+However, the results look completely correct. The only thing left is rounding.
+
+Rounding is required by the standard. It is technically different between exponential forms since the decimal point is placed differently.
+
+The one corner case for the exponential form is 0.0 but that is all. Any other nonzero can be normalized and then rounded as needed.
+
+## Next step
+
+I need to get the large integer formatting to work.
+
+Numbers are generated but they seem to make no sense.
+
+It was a misintepretation of the offset that I should copy to. I added -63 so that the base bit is the actual start of the number. I should probably do the same when I get to small extrema.
+
+I validated the whole thing, and LDBL_MAX and DBL_MAX are both printed correctly!
+
+The next step is to print the fraction correctly for extrema.
+
+What is the location of the fraction?
+
+The problem may not be that. The fraction requires a lot more digits for safe conversion, so it looks like a stack overflow.
+
+It requires WAY more characters. About 16,400 characters are needed.
+
+However, this is only needed if the type given was long double. If it was originally double, then we do not need nearly that many.
+
+Floats can be way smaller than larger due to the scientific format they use.
+
+# 10 November 2026
+
+## Where to copy the float fraction
+
+The number 0.015625 is considered extreme and is exactly represented.
+
+What does the exponent represent? In this case it is -6. The significand is 0x8000000000000000.
+
+> I have some regression issues. I may need to start doing version control!
+
+Okay, I modified the wrong thing and it broke integer formatting, now it is fixed.
+
+The conversion LUT appears to be wrong or the code using it was. I fixed it.
+
+Do not guess it. There is a correct formula.
+
+First of all, we want to offset based on the last bit.
+
+# 12 November 2026
+
+## strtol
+
+How can I detect overflow before it happens?
+
+It can be done by considering anything too long to be an immediate overflow, less than the maximum to not be one, and equal to max length for the base to be possible.
+
+If an overflow may occur, then I have to check it in a certain way. I could use repeated divisions by the base, but this is extremely slow on 32-bit systems.
+
+The better way is also slow but digit bounded. Basically, perform a lexicographic comparison with some precalculated strings, but binary and hex can obviously be simplified since they are repeated. In that case, I simple check if they are all 1 or F respectively.
+
+This is annoying but actually makes the loop faster and branch prediction improves.
+
+libc will almost always be dynamic linked. In fact, some Linux systems and also Solaris discourage or even prohibit the dynamic linking of the C library, although there are technical reasons. For glibc, the main issue is that it may dynamic link iconv for locale support.
+
+Libraries like musl and bionic are designed to support static linking well and are designed for efficiency.
+
+OS/90 will almost always dynamic link the C library, except the freestanding kernel part. I won't have the debate about how to name functions here.
+
+Well, technically, if dynamic linking is the only option (as it ought to be, honestly, since static linking is simply wasteful), then I don't need to care about making the freestanding environment actually compatible with C, since the C standard defines the difference.
+
+That, or I can have the kernel link itself, but that wastes space.
+
+My other idea was an object file with just alias symbols.
+
+I won't do this. The C library should aim for correctness and stability.
+
+## string.h testing
+
+Claude generated a long stress test file. I will give it a try at some point.
+
+# 13 November 2026
+
+However, it uses some extra functions.
+
+## Results
+
+I got the CRC-32 hashes of the buffers. All were zero initialized.
+
+amd64 glibc: `92C1F218`
+macOS libc : `92C1F218`
+Old DJGPP  : `92C1F218`
+i386/glibc : `2FFF7F66` (using qemu-user)
+
+I have no clue why i386/glibc return that instead. I zero filled the buffer but it seems that it is done by default anyway.
+
+Whatever could have caused it is irrelevant, I will go with what the majority are returning for that specific test.
+
+This requires many more functions to be implemented and tested in isolation.
+
+It is unfortunate that I am writing a C library and not an OS.
+
+Static linking is an even worse idea when considering that CPU-specific optimizations must be avoided, or I would have to recompile entire programs in releases. I would prefer programs to work on 386 and above and the base system can be optimized.
+
+The OS/90 base system is basically:
+- Loader
+- Kernel
+- C runtime
+
+Drivers are technically not needed.
+
+I do need the dynamic linker. That can be a special program so that the kernel doesn't need to know about that.
+
+Windows implements it in a DLL.
+
+This is something I have not thought of before. The kernel can perform the tasks associated with DLLs.
+
+There is, for example, the dependencies of the DLL. The correct way is to handle it as any other ownership problem, and that is a directed acyclic graph. RC can be used too, but can have problems with strong reference cycles that cannot be permitted.
+
+That means if two DLLs depend on each other, they can be removed.
+
+I can use a matrix to maintain the edges. It can be purely bit-based.
+
+If I allow 512 modules, I can represent the edges with only 4K of memory.
+
+That actually exceeds the maximum number of files under DOS, although the FS won't have such a limit, technically. So 256 is more reasonable (and easier to allocate). That is 1K.
+
+To decide if a module should be unloaded, I can look to see if it has any active connections and remove it in that case.
+
+There is one additional thing to consider, and that is other nodes being deallocated as a result of that. This may require recursion.
+
+Then I will have a table of entries for the modules themselves.
+
+In OS/90, everything is a module. They can include each other. An executable is just a DLL that exports an entry point, although this requires special handling.
+
+## POSIX compatibility reviewed
+
+OS/90 will be able to compile itself, but it is an appealing idea to have programs like grep, bash, and more run natively. This requires a high degree of POSIX support. It can actually exceed DJGPP since it will be a multitasking system, and it can also support pthreads.
+
+This can make OS/90 a drop-in replacement for DJGPP. In theory, it could even be used to run one single program, as a bloated DOS extender, basically.
+
+It is not easy, though. It requires implementing things like glob.h, and possibly regular expressions.
+
+Yes, POSIX comes with a regex library. I don't have time for that.
+
+DJGPP can port UNIX programs to DOS, I will ensure that they can run.
+
+# 14 November 2026
+
+## Module dependency
+
+> Is it actually acyclic?
+
+No. It is directed only. Obviously it is not a DAG. Maybe xor ownership like in the Rust borrow checker is DAG, but this isn't. They explicitly go in circles.
+
+Should executables actually be modules, though? In some way, they can be. But they do not necessarily need to exist in the graph. Every time the DLL is dereferenced (on program termination or explicit unloading for rtl), what happens?
+
+Yes, it definetely needs connections so that we can see the module dependencies, even if executables are probably not depended on. Technically, they can be, so I could make executables also perform the task of libraries. USER.EXE is one example in Windows. It is actually a library.
+
+When a module is unloaded, it stops depending on any other libraries it previously depended on. Unless I traverse the dependencies and make it depend explicitly on them, this may be complicated. Making every indirect dependency explicit is not a bad idea but may be problematic when libraries start doing runtime linking.
+
+What does a directed connection mean? It can be "depends on" or it can be "included by". They should be interchangable.
+
+Modules should not reference themselves. This serves no real function and would not be allowed by the clients.
+
+> It can serve a function. If a module wants to unload, probable an executable, it can create detatched portions of the graph.
+
+Why should there be circular dependencies? This makes it way harder to unload modules. They should be eliminated.
+
+If A depends on B and then B depends on A, it should be stored as A depends on B.
+
+Is there a way of detecting cycles?
+
+There is no need. I should be able to collect and unload libraries when they stop depending on each other due to being unreachable.
+
+
+## Recent Changes
+
+- strcspn added
+- ctype.h split into separate files
+- ldiv and atol written as simple assembly aliases
+
+I have been working on the int reader too.
+
+Using multi-precision arithmetic is fine for read int. It reduces the size and complexity. I can do it with helper functions.
+
+## read int
+
+I have 25 test cases for strtol and the others passing. Both the glibc version and mine pass these tests.
