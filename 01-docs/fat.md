@@ -10,11 +10,11 @@ libvfat supports FAT12, FAT16, and FAT32, and LFN extensions with standard name 
 
 Direct access without cache is provided to volumes by a driver or the host filesystem if running in userspace.
 
-Volumes are assigned an ID that in OS/90 starts from 1 and means
+Volumes are assigned an ID that in OS/90 starts from 1.
 
 ## Cache
 
-> Developers of modern operating systems should not immitate this methods, since they used fixed allocation and are optimized for very resource-constrained systems.
+> Developers of modern operating systems should not immitate these methods, since they used fixed allocation and are optimized for very resource-constrained systems.
 
 OS/90 uses separate caches for each part of the filesystem. If they store sectors, they are essentially the same and can even be used in place of each other, but the driver will prefer one over the other for certain FS contents.
 
@@ -36,6 +36,16 @@ The size of each cache is decided at startup and does not change. Changing their
 Entries are added to the path cache every time we find a subdirectory and return its cluster. The entire path is constructed, hashed, and the cluster of the subdirectory is stored there.
 
 The directories accessed at higher levels to do this operation are also cached.
+
+> Consider the utility of mapping the cluster to the directory. Parallel hash tables may be useful
+
+> That way I can immediately process a change dir.
+
+## Disk scheduling
+
+OS/90 does not reorder disk requests. LBA does not correlate with the CHS geometry of a drive, so methods like geometric optimization or the escalator method are not useful.
+
+Instead, seeks are avoided by caching separate components in ways that don't interfere. Seeking is slower than reading on old hardware (takes about 30-100 ms) and is still very slow today, so avoiding seeks entirely is more important than the seeks themselves.
 
 ## Fast LFN
 

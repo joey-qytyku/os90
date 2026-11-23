@@ -1,4 +1,5 @@
 /* Copyright 2026 Joey Qytyku */
+/* SPDX-License-Identifier: ISC */
 
         .text
         .globl memcmp

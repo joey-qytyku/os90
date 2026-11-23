@@ -20,7 +20,6 @@ List of macro definitions:
 * `__TESTING_LIBC`: Allows the insertion of a `main` function for testing
 
 The result can be:
-
 * `cbase.a`: Minimal freestanding C library with no floating point
 * `crt.dll`: Full C runtime
 

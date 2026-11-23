@@ -1,5 +1,5 @@
 /* Copyright 2026 Joey Qytyku */
-
+/* SPDX-License-Identifier: ISC */
 
         .section .text
         .globl  memset

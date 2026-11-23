@@ -1,3 +1,6 @@
+/* Copyright 2026 Joey Qytyku */
+/* SPDX-License-Identifier: ISC */
+
 #include <stdio.h>
 
 /* The size is already truncated */

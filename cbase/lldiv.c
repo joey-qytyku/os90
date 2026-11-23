@@ -1,3 +1,6 @@
+/* Copyright 2026 Joey Qytyku */
+/* SPDX-License-Identifier: ISC */
+
 struct ret {
     long long quot;
     long long rem;

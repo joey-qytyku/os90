@@ -4478,9 +4478,10 @@ There is no need. I should be able to collect and unload libraries when they sto
 
 ## Recent Changes
 
-- strcspn added
+- strcspn added and tested
 - ctype.h split into separate files
 - ldiv and atol written as simple assembly aliases
+- atoi and atoll return as independent functions
 
 I have been working on the int reader too.
 
@@ -4489,3 +4490,242 @@ Using multi-precision arithmetic is fine for read int. It reduces the size and c
 ## read int
 
 I have 25 test cases for strtol and the others passing. Both the glibc version and mine pass these tests.
+
+# 15 November 2026
+
+I am not done testing it. 25 cases is not enough. I will add many more before I integrate it with the repo.
+
+I added 10 more tests and they pass for glibc and OS/90.
+
+## Should I use restrict in headers?
+
+It is technically a macro that may or may not be defined. The possibility is that it improves compiler diagnostics in certain cases.
+
+I guess I will keep it, although it makes headers hard to read.
+
+## Hiding definitions in freestanding
+
+In freestanding builds, nothing outside of cbase will be available. In such a case, I can tolerate an undefined symbol. So I think avoiding definitions is not needed. I highly doubt even the BSD headers do anything like this.
+
+The alternative is to have hidden headers for both, but I won't bother.
+
+If someone wants to use something like `_Exit` or strtol, they should provide the necessary support for them to work. The definition does no harm.
+
+But the object files never get linked from crt.
+
+## How to do files
+
+I want to be able to write freestanding stdio routines and test them with any concept of a file, which can include memory buffers. I can also support the memory stream functionality of POSIX.
+
+I will only implement a very small subset of POSIX functionality. I will say this, regex is a very fundamental feature and not THAT hard to implement, but I have to keep in mind the complexities of however regex.h does it.
+
+Regular expressions are a left-recursive language and can be compiled into an FSM (usually NFA).
+
+### File IO
+
+FILE will have to include some fields required by the standard. Most implementations use callbacks for read/write/seek.
+
+This makes sense because POSIX has memory streams, which have a different method of doing that. There is also the buffer. I think 1K is the common size. There is a default size specified by BUFSZ.
+
+> Some headers may implicitly grab the FILE definition without including stdio. That is something to be aware of. I may need a header for that.
+
+### ungetc
+
+This function was originally designed to implement scanf and other lexer-like functions.
+
+Basically, it allows one character (at least) to be put back into the stream. The effects are discarded by file position calls.
+
+It is necessary because it is necessary to look ahead at the next character when parsing things like numbers. However, we don't want to have already read the next character after it, but allow the loop to handle it.
+
+# 16 November 2026
+
+## The filesystem
+
+OS/90 will absolutely need a filesystem and also a VFS to manage block devices. It will have to use DOS network redirection and patches on the CDS array in order to function correctly.
+
+However, I need to be able to test the filesystem as a library.
+
+
+## Header library?
+
+I can make fat.h a header library. It can be used to build something like mtools and easil integrate with other projects that require FAT access. It can also work in other people's operating systems. The caching will also be specifically optimized for FAT, which is good.
+
+
+## ATM (quick note)
+
+I want it to be portable to UNIX so that more programs can use it.
+
+## FAT
+
+The DOS interface uses 8-bit characters for LFN. These can be codepage 437, and they must be transcoded to UCS-2 characters.
+
+UCS-2 is 16-bit only. It does not have surrogate pairs or multi-word sequences.
+
+# 17 November 2026
+
+## The purpose of path cache
+
+What operation does this optimize?
+
+There is the issue with the CDS. It is always a full path. There is no reason for an OS to ever hold an absolute path (in my opinion), but DOS unfortunately uses full paths.
+
+This also imposes a limit of 64 characters.
+
+To what extent can I avoid the CDS entirely? If I use network redirection, it should be possible to trap every access, including updates to the current directory. There is an internet callout for this purpose.
+
+Maybe, but some operations may explicitly operate on the CDS. I could bypass the null termination, but this may cause issues.
+
+That, or it may use the DTA address, which is just the implicit address operated on by the FS call.
+
+However, the calling contract is a 64-byte path for the old DOS calls. The LFN version can go further. The call will simply have to fail if a 64-byte path cannot be constructed.
+
+The LFN-compatible call allows for a proper context to be maintained.
+
+The CDS would have to use normalized 8.3 names.
+
+Regardless, I have to maintain a state for the directory. The Correct way to do this is the cluster only.
+
+Changing dir is completely reliant on the dscache though. The only purpose of caching paths is to optimize the calls that specifically do that.
+
+There is another use case, which is full paths that are found in the environment.
+
+I don't think it is that important. The LFN API will be in the VFS layer and it will use relative paths. Chdir is fast enough (uses the .. entry).
+
+## Absolute paths
+
+Some build systems rely on this. I won't store any absolute paths because it takes up so much space and is rarely needed at a given point in time.
+
+The most common operation is to convert a full path to a cluster.
+
+However, it is one isolated case.
+
+Perhaps, but avoiding directory traversal keeps the cache clean.
+
+What? If I want to perform the realpath operation, I traverse up to root. If I am going from absolute to the cluster itself, then I start from the root as one may expect. The problem with this is that it is slow.
+
+## Is swap-top any good
+
+I want to use this trick, and I probably will in the memory manager, since it provides an extremely fast way to allocate chunks..
+
+Why do I need that complicated solution for VFAT?
+
+I can just move other entries ahead of the current one to the end of the directory list.
+
+> Note that short names cannot start with space. That means the first character cannot be a space.
+
+Compliant FAT utilities and drivers will always use name[0] == 0 to indicate that all subsequent entries in teh directory are free. Embedded spaces in the directory can be eliminated.
+
+There is another issue though. While swap-top can be enabled by reorganizing the directory, renaming creates a challenge. The name extension precedes the main entry.
+
+To avoid all these issues, I can also perform a total move of every directory entry, but this is VERY slow.
+
+A long name takes up 1,632 bytes of entries. Each tail provides only 5 bytes of data because they use 16-bit characters.
+
+It is so bad. I will avoid this entirely and just use short names and LFN will be provided using the OS/2-style approach. This will not collide with existing software. This is objectively faster and more efficient.
+
+The ordinal numbers are still an issue but unavoidable anyway.
+
+I can do this, but it isn't compatible with existing drives unless the LFN chain is destroyed or regenerated, but it isn't interchangable. Users often install software with LFN enabled, and that can be problematic.
+
+What I said is inaccurate, the name in the LFN entry actually contains 11 characters. This isn't too bad.
+
+I think compatibility with existing software means I have no choice.
+
+The only time compaction is something to consider is when deleting an entry or renaming a long name. Swap-top isn't reliable because LFN names are variable length. In those cases, I can perform copying.
+
+It is really bad for cache. I need to do better.
+
+LFN is already broken to a certain extent, because if the driver is not loaded, the LFN chains can be damaged. Conveivably, a FAT driver could also reorder the entries as well.
+
+# 18 Novemeber 2026
+
+## LFN
+
+Is compatibility with common software that important? OS/2 used extended attributes for names.
+
+Interchange of files with differences in LFN configuration are always a problem. The only question is whether what I may do causes more issues.
+
+LFN is basically required for building GCC. Maybe old version could handle truncation, but modern ones cannot.
+
+Also, swap/top would destroy any existing LFN chains.
+
+The operations that cause the most trouble for LFN are renames and deletes.
+
+Why put LFN entries first? Why not last?
+
+Doesn't help much.
+
+I can handle incompatibility by allowing true LFN to be converted into the form used by OS/90. But like I said, this is incompatible, and fails with external media. I have no choice but to use true LFN, which is garbage but still the official way.
+
+Maybe, but floppy disks were basically never VFAT since they were formatted before Windows 95 introduced LFN.
+
+Just implement LFN.
+
+For optimal space allocation, I can keep a list of the directories to find places where I can insert LFN entries.
+
+Why avoid linear time allocation? I already have to scan the directory entirely. Yes, every single entry. I can afford to allocate space in the dents.
+
+Fragmentation becomes a problem with LFN, but it is actually manageable.
+
+There are 13 characters in a single LFN entry. That means it takes 20 entries or 640 bytes for one file. I should not use alignment or actually reserve that much, because the cost is massive.
+
+> Does not following the standard matter that much? OS/2 didn't use it but it supported the LFN API. OS/2 also used HPFS. I am thinking mostly of the inability to use software installed with LFN turned on. It is an inconvenience for the user and I would rather it be mine instead.
+
+If PATH_MAX gives 256 characters to the path without the leading slash, is there any reason to support such long names?
+
+If I allow 15 LFN entries followed by the dent itself, I can align them by 512 bytes (sector size). This limits them at the software level to 195 but I don't see it as a serious limit and it will just give an error anyway, unless I do truncation (BAD).
+
+This means that every LFN entry is aligned at 512 bytes in the directory entry, so I can easily know if I am looking at one by checking the leading entry.
+
+This makes renames not an issue, but deletion still is.
+
+Deleting leaves a 512-byte hole, so what can I do about that?
+
+512 bytes per files seems like a lot.
+
+# 19 November 2026
+
+## Memory traceability
+
+Memory blocks should be given names like the DPMI 1.0 shm API.
+
+This is purely for convenience, so that users can see what is consuming the most memory.
+
+I will have malloc in the kernel, and it will provide certain alignment guarantees.
+
+The issue is generating this string. I may want to have the string change depending on the PID, program, etc. This can be done with printf-like options, but it cannot depend on any arguments since there aren't any.
+
+For example
+- `%i`: thread ID that allocated, or 0 for kernel
+- `%m`: module name
+- `%s`: section name
+
+But how would these be determined?
+
+> I can also use address space manipulation but for the directory if I want to avoid copying. Aligning long entries has its benefits but it hurts cache locality substantially and may require more seeking. Most of the data inside the cached sectors will be useless.
+
+> I hate LFN so much. It should be avoided. The alternative is to either invent a new OS/90 filesystem (I still need fat anyway), but I still have to use FAT at some point so there is no reason.
+
+Using an alternative method can work but is incompatible with existing software. This may not actually matter since OS/90 can actually be used to build OS/90, which includes GCC. We need a previous binary to boostrap the system.
+
+I can also develop a driver that implements my version of LFN and have it run on DOS. Again, not compatible, but it won't matter if someone just uses that, even on DOS, so any files they have installed will conform to my format and work for any DOS software.
+
+The names of the files would follow the truncated numeric tail format. The number used actually doesn't matter.
+
+The tail can identify an index into the LFN table. However, I will intentionally damage existing LFN names.
+
+## Am I happy with printf?
+
+Most implementations try to be "proper" and they have a concept of a FILE just being a place to put characters to. This is fine, and OS/90 will use that too.
+
+# 22 November 2026
+
+The 512-byte name thing isn't that bad, actually. It isn't much compared to the file itself in most cases. How large in an inode on most UNIX systems?
+
+They are probably about the same size.
+
+Technically, inodes and the NTFS equivalent are not possible on FAT, since defragmentation can change the cluster index. It is close and DJGPP models it this way, but they aren't the same, because inodes are idempotent for the duration of the file's existence.
+
+
+
+

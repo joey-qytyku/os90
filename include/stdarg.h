@@ -32,7 +32,7 @@
 #define va_copy(__dest, __src) ((void)((__dest) = (__src)))
 #endif
 
-/*  Compund statement/expr is a SUPER old GCC feature that existed since 1.27
+/*  Compound statement/expr is a SUPER old GCC feature that existed since 1.27
     which was the first to support i386. __extension__ existed in the mid-90s
     when strict ANSI was added.
 
