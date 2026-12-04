@@ -4727,5 +4727,156 @@ They are probably about the same size.
 Technically, inodes and the NTFS equivalent are not possible on FAT, since defragmentation can change the cluster index. It is close and DJGPP models it this way, but they aren't the same, because inodes are idempotent for the duration of the file's existence.
 
 
+# 30 November 2026
 
+## Running tests
 
+I need to make testing more automated. There should be one script that runs every test. I can also make tests a requisite of a successful build but that isn't usually done on big projects.
+
+Normally, there are bots, which can be AI agents, that run tests in a loop in case one developer causes problems, to avoid broken releases.
+
+I am interested in having a test harness that works like this:
+```
+./strtoull "18446744073709551615" 10 $ULLONG_MAX   0       20
+```
+
+Or I can read from a CSV file. Regardless, if I can separate tests from code, it would be interesting.
+
+One problem so far is the whole naming thing.
+
+I can actually use an auto-generated header file and a list of functions. If I add or remove one, I will rebuild the C library.
+
+Anyway, testing by building the module as a program is very easy to do. It just doesn't fit every situation. For example, the string functions.
+
+In that case, the integrated test suites are just fine, and they work the same.
+
+Also, function naming can be avoided as a problem with the header solution I mentioned. The function list will be hand-written. If there are functions there that don't have a file associated with them, I can output a warning or error.
+
+## Building and running
+
+I would prefer to eliminate the idea of running anything on macOS. It should only every build and run on a system with a 32-bit userland, emulated or otherwise.
+
+I am fine with using a 64-bit cross compiler to build 32-bit code. I also need the ability to compile freestanding and Linux hosted code.
+
+I will start developing on docker exclusively going forward.
+
+I would like to, but bochs is not very usable. So I can instead use docker for the build system.
+
+However, I cannot run commands directly on the container.
+
+# 1 December 2026
+
+## Why other compilers are problematic
+
+The #1 issue is the ABI. Problems include:
+- Passing and returning float differently
+- Using registers to pass and return structures or using a pointer
+- Structures may have inherent alignments like 4 or 8
+  - In fact, there are compiler options that affect this in Watcom
+- Bit fields are totally non-trivial although not that bad
+- Old compilers often lack compatibility with different ABIs
+
+Watcom is by far the most feasible because it has extensive ABI interoperability. It behaves like a Microsoft-like compiler.
+
+It allows creating a calling convention at compile time that is exactly like the UNIX ones using pragma aux.
+
+However, structures and bit fields are not the same and there is no way to make them SysV-like.
+
+There are other old compilers out there, such as old versions of Amsterdam Compiler Kit, although I am not sure when they added 386 support, and it probably lacked many extensions.
+
+# 3 December 2026
+
+## Freestanding compilation for tests
+
+I should be able to call everything without changing the names. To run automated tests, I could use a freestanding compilation.
+
+Text output can be done without printf.
+
+That means I can test printf using the custom memcpy.
+
+## The idea
+
+Using a freestanding environment to test OS/90 libc is very interesting. In theory, it could even be adapted to i386 Linux, though I would rather someone else do that.
+
+OS/90 libc has value for Linux and other operating systems, although likely as a strictly static linked library. It is very minimal compared to other implementation and will likely be comparable to something like musl or uclibc.
+
+If I could compile Lua, nano, vim, or some other large project with the OS/90 clib it would be a very good way to test it.
+
+The problem with it is that it's fully ABI-incompatible with glibc and musl, so other dynamic libraries that use definitions like `FILE` will completely fail.
+
+However, the idea of using a freestanding emulated environment works fine for me. I won't use it as a workspace, but to run automated scripts. It keeps most of what I have except printf (which cannot be debugged by itself).
+
+## ABI concerns
+
+Why would it ever be a problem? FILE is always accessed through a pointer. It has changed in glibc before. I presume it changed with C95 when they added orientation.
+
+# 4 December 2026
+
+## Header files
+
+My header files will also be tested.
+
+The issue so far is that I cannot test printf using printf in the environment.
+
+That isn't entirely true. I can use basic functionality. It is just a function call. However, it needs a support function to output to the console, which makes it non-portable or dependent on another file.
+
+I would write a library that makes direct Linux system calls for testing only. It can have routines for printing integers.
+
+## Big integer arithmetic
+
+How is this going? I had it partially working and then started getting strange results.
+
+printf needs floating point support and full compliance.
+
+## What is next?
+
+I need to set up the clib testing. There are two parts to the C library. One is cbase, which is an archive that is linked to produce the DLL and the kernel library.
+
+The kernel does not allow floating point. Anything that uses float will have to be built differently or not at all.
+
+## printf
+
+I don't like how big printf is. It is a very important module to optimize because it will be part of the kernel (size importance) and also is used heavily by hundreds of common programs (speed).
+
+A modern compiler generates about 5k. An old one is about 6K (I think?).
+
+It really isn't that much. Size optimization lowers it to about 4K. That is barely anything in the grand scheme of things.
+
+### Test bench for it
+
+I don't like having it in the code too much. A script can hold the tests, but they do depend on definitions with some arithmetic... so no?
+
+Integrated tests are a good thing and should not be avoided. Rust, D, and Zig both adopt this because the tests ARE documentation.
+
+The C library is special because it is meant to be very stable.
+
+## The culprit
+
+The switch/case table is terribly optimized! 91 entries, for a total of 364 bytes!
+
+It isn't that bad compared to the rest of it but it basically does nothing useful and wastes a lot of cache if anything.
+
+The alternative is to use a state machine style approach.
+
+The grammar of the printf format is a regular language, and can be expressed as a DFA or regex. It goes like this (not regex):
+```
+[space][+][-][0?][padding][opt-dot?][precision][length-mod][]
+```
+
+Anything else is technically UB, so I don't care what it does.
+
+This can all by done with if-statements, is just as fast, and the compiler can generate good code easily. Plus, no loop!
+
+None of those elements will appear out of order, so the loop and switch/case is pointless.
+
+I will push changes so far and begin a partial rewrite (some things will be reused).
+
+I have to correctly handle flags being in different orders. Perhaps with a goto. For example:
+```
+% +i
+%+ i
+```
+
+Both should be correct, although space doesn't do anything. I have plenty of test cases that harden against non-standard behaviors.
+
+The result will be smaller code that is likely faster too, and it will be easier to understand. if-statements are fine. Use the tool that completed the task.

@@ -30,6 +30,10 @@
 
 #ifndef _ASSERT_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #ifndef NDEBUG
     void __OS90_do_assert(const char*, const char*, int, unsigned);
 	#define assert(__cond) \
@@ -44,5 +48,9 @@
 */
 	#define assert(__cond) ((void)(__cond))
 #endif /*NDEBUG*/
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /*_ASSERT_H*/

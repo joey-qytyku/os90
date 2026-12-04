@@ -1,6 +1,9 @@
 /* Copyright 2026 Joey Qytyku */
 /* SPDX-License-Identifier: ISC */
 
+/* Development of this tool stalled after I made changes.
+   I still have to make some decisions. */
+
 /*
     Seeing that there was no support for section alignment in the executable
     in old versions of binutils, I decided to design my own executable format.

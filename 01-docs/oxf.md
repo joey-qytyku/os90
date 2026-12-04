@@ -1,8 +1,3 @@
-4d 5a 3c 00 01 00 00 00  02 00 02 00 ff ff 02 00
-10 00 00 00 00 00 00 00  1e 00 00 00 00 00 00 00
-0e 1f ba 0d 00 b4 09 cd  21 b4 4c cd 21 57 69 6e
-64 6f 77 73 20 70 72 67  21 0d 0a 24
-
 # Optimized Executable Format (OXF)
 
 OS/90 uses a custom executable format that is built from ELF relocatables using a utility, which also features an optional compression option.
@@ -83,6 +78,8 @@ are stored in `.rel.text`. It is suggested that relocations cme first because th
 
 ### Section Header
 
+> FLAG: Remove this, I am using fixed sections like a.out
+
 A section header can be located at any point in the file but should occur earlier to minimize alignment cost. They should be aligned at 4 bytes.
 
 Section sizes are counted in bytes by a 28-bit size, where zero is the maximum 28-bit number plus one. Sizes do not have to be in counts of the alignment. That means a section at the end of a file does not need padding bytes.
@@ -101,12 +98,6 @@ A section header looks like this:
 * `Z`: Last section in the list
 * `p`: Nonzero selects the compression method, only `01` is defined for `.text`
 * `...`: ASCII-encoded name of the section, no null terminator, truncated to no more than 247 characters.
-
-To get to the next section header, round the address of the last byte by 4.
-It is important to do this correctly. No more than 3 bytes should be skipped.
-
-> Section headers in OXF do not have alignment. Use memcpy and memcmp in C
-> implementations. The maxmimum size of a header is 256 bytes.
 
 ## OXF Header
 
