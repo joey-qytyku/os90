@@ -13,23 +13,44 @@ It is also very minimal and lacks some features deliberately. For instance, ther
 
 OS/90 aims for compliance with C99 minus the C95 library additions, and does not include the math library (porting and linking the DJGPP library is an alternative).
 
+## Project directory
+
+The top-level directories are not unusual. Each header or major group of functions gets on
+
 ## Build process and significant defines
 
-List of macro definitions:
-* `__LIBC_USEFLOAT`: Enables floating point functions and header definitions
+### Macros during build
+
 * `__TESTING_LIBC`: Allows the insertion of a `main` function for testing
 
-The result can be:
-* `cbase.a`: Minimal freestanding C library with no floating point
-* `crt.dll`: Full C runtime
+### Floating point
+
+OS/90 requires an FPU, but the kernel cannot use it directly.
+
+Any code that uses floating point operations must go in the `float` directory. In the event of a freestanding build for linking with the kernel, these functions instead compile to stubs that do nothing and should not be called.
+
+
+
+### Artifacts
+
+`crt.dll` is built with full floating point support and every component.
+
+`klib.a` is the library for the kernel. It is built without floating point
 
 There is no support for static linking the C runtime library and no plans to.
 
 ### Complier options and requirements
 
-`char` must be unsigned. This can be enabled with `-funsigned-char` if not already on. Some code is portable and does not assume this, but is required by the ABI.
+OS/90 is not SysV-compliant but uses nearly all the same:
+* calling conventions
+* data layouts and alignments
+* bit field packing and align rules
 
-SysV calling conventions and data layouts must be used and not be altered by any switch. Symbols must _not_ be prefixed with an underscore.
+The one exception is that `char` must be unsigned. This can be enabled with `-funsigned-char` if not already on.
+
+SysV calling conventions and data layouts must be used and not be altered by any switch. Symbols must _not_ be prefixed with an underscore. The exception is the way that char is promoted to int to handle the unsigned `char`.
+
+GCC 2.7.2.1 is currently the hard limit to build OS/90 and the C library. If anything older works it is unsupported.
 
 ## Float-sensitive and float only
 
@@ -55,11 +76,14 @@ OS/90 aims to avoid this so there are rules for how headers are structured. The 
 
 * Use of GCC extensions should be minimized
 * C89 style but the `long long` type is accessible
+* No floating point use outside of the `float` directory
 
 Extensions that are always safe to use:
 - Compound statement/expr, which has been in GCC since the 80's.
 - `__asm__` for symbol names
 - Most inline assembler constraints, but no flag outputs
+
+`__attribute__` on a function should always be after the return type.
 
 ## Notes about C++
 

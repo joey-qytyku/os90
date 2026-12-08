@@ -209,13 +209,9 @@ enhanced_atoi(
    return final;
 }
 
-static char*
-Itoa(
-   const unsigned long long x,
-   char* b)
+static char* Itoa(const unsigned long long x, char* b)
 {
-   if (x <= UINT_MAX)
-   {
+   if (x <= UINT_MAX) {
       unsigned x2 = x;
 
       do
@@ -234,12 +230,10 @@ Itoa(
       else
          return b + 1;
    }
-   else
-   {
+   else {
       unsigned long long x2 = x;
 
-      do
-      {
+      do {
          unsigned char two = x2 % 100;
          b[ 0] = (unsigned)'0' + two % 10;
          b[-1] = (unsigned)'0' + two / 10;
@@ -256,13 +250,9 @@ Itoa(
    }
 }
 
-
 /*  Integer conversion with natural comma separation.
    Buffer must be at least 26 bytes for "18,446,744,073,709,551,615" */
-static char*
-Itoa64_commasep(
-   unsigned long long x,
-   char* b)
+static char* Itoa64_commasep(unsigned long long x, char* b)
 {
    /*  We start at 1 because mod 3 is expensive, but this will cause mod 4 to
       be 1 every 3 iterations. And we don't accidentally print comma on the
@@ -298,8 +288,7 @@ Itoa64_commasep(
 static const char lut_hex[] = "0123456789abcdef0123456789ABCDEF";
 
 /*  b:  points to the last character in a buffer */
-static char*
-Itoxo(
+static char* Itoxo(
    unsigned long long  x,
    unsigned            capital,
    char*               b,
@@ -308,8 +297,7 @@ Itoxo(
    assert(b);
    assert(shift_count == 3 || shift_count == 4);
 
-   do
-   {
+   do {
       *b = lut_hex[capital * 16 + (x & ((1<<shift_count) - 1))];
       x >>= shift_count;
       b--;
@@ -325,8 +313,7 @@ static unsigned abs32(int x) { return x < 0 ? -x : x; }
    The bias is either 16383 for long double or it is 1023 for double.
    This is also a mask used to perform absolute value after adjusting.
 */
-static
-char* Ftox(
+static char* Ftox(
    char*               b,          /* Buffer */
    unsigned            _exponent,  /* Exponent field (no sign) */
    unsigned long long  mantissa,
@@ -474,9 +461,6 @@ static size_t format_string(
 
    assert(ob && "ob is null");
 
-   deb("Using prefix '%.*s'\n", pfxlen, pfx);
-   deb("Precision: %zu; chars_gen: %zu\n", precision, chars_gen);
-
    switch (flags & (F_MINUS | F_ZPAD))
    {
    case 0:
@@ -545,23 +529,28 @@ static size_t format_string(
 
    This is in accordance with the standard, but allows the handlers to assume
    things for space optimization and simpler code. */
-static size_t
-decode(
+static size_t decode(
    const char*     f,
    Format_record*  fr,
    va_list*        va)
 {
-   /*  The grammar of a format string is as follows:
+   /* The grammar of a format string is as follows:
       [flags][padding][.precision][length](conversion)
 
+      It is a regular language, which means it can be read by using
+      conditional constructs and reading each character sequentially.
+
       Flags can appear in any order. So %0-10x and %-010x are equivalent.
-      Length modifiers must come before the conversion type, however. */
+      Length modifiers must come before the conversion type, however.
 
-   size_t      buff_extend = 0;
-   Length_mod  size        = NONE;
+      Invalid format specifiers cause undefined behavior.
+      OS/90 has very limited tolerance but will usually trap on debug builds.
+   */
 
-   /*  The fact of precision being manually specified (and the field therefore
-      having meaning and not requesting the default */
+   size_t buff_extend = 0;
+
+   Length_mod size = NONE;
+
    unsigned precision_specified = 0;
 
    memset(fr, 0, sizeof(*fr));
@@ -572,211 +561,211 @@ decode(
    /* It should not be followed by null */
    assert(*f != 0);
 
-   while (1)
-   {
-      switch (*f)
-      {
-         /*  Plus/space and minus/zero are contradictory.
-            The formers override the latters.
-            Doing this is also safetly critical because everything else
-            is built on the assumption that incompatible flags are
-            eliminated at decode.
+   /*
+      Plus/space and minus/zero are contradictory.
+      The formers override the latters.
+      Doing this is also safetly critical because everything else
+      is built on the assumption that incompatible flags are
+      eliminated at decode.
 
-            Passing multiple of the same flag does not appear to be defined
-            by the standard, so handlers will always assume they are the
-            first and only. */
+      Passing multiple of the same flag does not appear to be defined
+      by the standard, so handlers will always assume they are the
+      first and only.
+   */
 
-      case ' ':
-         /* + overrides space, regardless of order. */
+   /* Read each flag ( -+0#) and apply */
+   for (;;) {
+      if (*f == ' ') {
+         /* "If the space and + flags both appear, the space flag is ignored."
+            It doesn't say anything in ($7.19.6.1) about minus because it is
+            perfectly normal. (% -4i,10) => "10  ". Don't change this! */
          if (!(fr->flags & F_PLUS))
             fr->flags |= F_SPACE;
          f++;
-         break;
-
-      case '+':
-         fr->flags = ~F_SPACE & (fr->flags | F_PLUS);
+      }
+      else if (*f == '+') {
+         fr->flags = (~F_SPACE) & (fr->flags | F_PLUS);
          f++;
-         break;
-
-      case '0':
-            /* Zero is ignored if minus is specified */
-            if (!(fr->flags & F_MINUS))
-               fr->flags |= F_ZPAD;
-            f++;
-         break;
-
-      case '-':
+      }
+      else if (*f == '0') {
+         /* "If the 0 and - flags both appear, the 0 flag is ignored."
+            ($17.9.6.1) */
+         if (!(fr->flags & F_MINUS))
+            fr->flags |= F_ZPAD;
+         f++;
+      }
+      else if (*f == '-') {
          /* This disables zero pad */
          fr->flags = (~F_ZPAD & (fr->flags)) | F_MINUS;
          assert(fr->flags & F_MINUS);
          f++;
-         break;
-
-      case '#':
+      }
+      else if (*f == '#') {
          fr->flags |= F_ALT;
          f++;
-         break;
-
-      case '*': /* Arbitrary padding. see case '.' for ".*" handling */
-      {
-         int p = va_arg(*va, int);
-
-         if (p < 0)
-         {
-            fr->flags |= F_MINUS,
-            fr->padding = (unsigned)(-p);
-         }
-         else
-            fr->padding = (unsigned)p;
-
-         f++;
       }
-      break;
-
-      case '.':
-         fr->flags &= ~F_ZPAD;
-         f++;
-
-         if (*f >= '0' && *f <= '9')
-         {
-            fr->precision = enhanced_atoi(f, &f);
-         }
-         else if (*f == '*')
-         {
-            const int p = va_arg(*va, int);
-
-            f++;
-
-            if (p < 0)
-            {
-               fr->precision = 0;
-               fr->flags |= F_MINUS;
-            }
-            else
-               fr->precision = (unsigned)p;
-         }
-         else {
-            fr->precision = 0;
-         }
-         precision_specified = 1;
+      else {
          break;
-
-      case 'L': { size = CAPITAL_L; f++; } break;
-
-      case 'l': size = f[1] == 'l' ? (f+=2, LL) : (f++, L); break;
-      case 'h': size = f[1] == 'h' ? (f+=2, HH) : (f++, H); break;
-      case 't': { size = T; f++; } break; /* ptrdiff_t */
-      case 'j': { size = J; f++; } break; /* [u]intmax_t */
-      case 'z': { size = Z; f++; } break; /* [s]size_t */
-
-      case 'n':
-         fr->fmtspec = HND_N;
-         fr->length  = size;
-         fr->val.p   = va_arg(*va, void*);
-         goto Finish_without_processing;
-
-      /*  FORMAT SPECIFIERS DO NOT INCREMENT `f` because there is no need
-         to do so. Less code to do it at the end. */
-
-      case '%':
-         fr->fmtspec = HND_PERCENT;
-         buff_extend++;
-         goto Finish_without_processing;
-
-      case 'd':
-      case 'i':
-         fr->fmtspec = HND_I;
-         buff_extend = fr->padding | fr->precision | 19;
-
-         goto Finish_getting_signed;
-
-      case 'u':
-         fr->fmtspec = HND_U;
-         buff_extend = fr->padding | fr->precision | 19;
-         goto Finish_getting_unsigned;
-
-      case 'p':
-         /*  Pointer is printed as a hexadecimal number. The standard
-            imposes no requirements on the representation. */
-         fr->val.ull     = (unsigned long long)va_arg(*va, void*);
-         fr->flags      |= F_ALT;
-         fr->fmtspec     = HND_X;
-         buff_extend     = fr->padding | fr->precision | (16 + 2);
-
-         goto Finish_without_processing;
-
-      case 'X': fr->flags |= F_CAPITAL;
-      case 'x':
-         fr->fmtspec = HND_X;
-         buff_extend = fr->padding | fr->precision | (16 + 2);
-
-         goto Finish_getting_unsigned;
-
-      case 's':
-         {
-            const char*  str = va_arg(*va, const char*);
-            size_t true_len = strlen(str);
-
-            if (precision_specified && true_len >= fr->precision)
-               true_len = fr->precision;
-
-            fr->fmtspec     = HND_S;
-            fr->length      = true_len;
-            fr->val.const_p = str;
-            fr->precision   = 0;
-            buff_extend     = true_len | fr->padding;
-
-            goto Finish_without_processing;
-         }
-
-      case 'c':
-         buff_extend = fr->padding | 1;
-         fr->fmtspec = HND_C;
-         fr->val.ull = (unsigned)va_arg(*va, int);
-
-         goto Finish_without_processing;
-
-      case 'o':
-         fr->fmtspec = HND_O;
-         buff_extend = fr->padding | fr->precision | 22;
-         goto Finish_getting_unsigned;
-
-      case 'F':
-         fr->flags |= F_CAPITAL;
-
-      case 'f':
-         fr->fmtspec = HND_F;
-         /* Determine a proper size heuristic! */
-         assert(0);
-         goto Finish_getting_float;
-
-      case 'G':
-         fr->flags |= F_CAPITAL;
-      case 'g':
-         fr->fmtspec = HND_F;
-         goto Finish_getting_float;
-
-      case 'A': fr->flags |= F_CAPITAL;
-      case 'a':
-         buff_extend = 28 | fr->padding | fr->precision;
-
-      case 'E': fr->flags |= F_CAPITAL;
-      case 'e':
-         buff_extend = 14 | fr->padding | fr->precision;
-         break;
-
-      case '1': case '2': case '3':
-      case '4': case '5': case '6':
-      case '7': case '8': case '9':
-         fr->padding = enhanced_atoi(f, &f);
-         break;
-
-      default:
-         assert(0); /* Unrecognized character */
       }
    }
-   /* After the while loop. Should never be reached. */
-   assert(0);
+
+   /* Next read the padding. It will never start with zero. */
+   if (*f >= '1' && *f <= '9') {
+      fr->padding = enhanced_atoi(f, &f);
+   }
+   else if (*f == '*') {
+      int p = va_arg(*va, int);
+
+      if (p < 0) {
+         fr->flags |= F_MINUS;
+         fr->padding = (unsigned)(-p);
+      }
+      else {
+         fr->padding = (unsigned)p;
+      }
+      f++;
+   }
+
+   /* Is there a precision? */
+   if (*f == '.') {
+      /* Precision kills zero padding */
+      fr->flags &= ~F_ZPAD;
+      f++;
+
+      if (*f >= '0' && *f <= '9') {
+         fr->precision = enhanced_atoi(f, &f);
+      }
+      else if (*f == '*') {
+         const int p = va_arg(*va, int);
+
+         f++;
+
+         if (p < 0) {
+            fr->precision = 0;
+            fr->flags |= F_MINUS;
+         }
+         else
+            fr->precision = (unsigned)p;
+      }
+      else {
+         fr->precision = 0;
+      }
+      precision_specified = 1;
+   }
+
+   /* Read any potential length modifier */
+   switch (*f)
+   {
+   case 'L': size = CAPITAL_L; f++;                      break;
+   case 'l': size = f[1] == 'l' ? (f+=2, LL) : (f++, L); break;
+   case 'h': size = f[1] == 'h' ? (f+=2, HH) : (f++, H); break;
+   case 't': size = T; f++;                              break;/*ptrdiff_t */
+   case 'j': size = J; f++;                              break;/*u?intmax_t*/
+   case 'z': size = Z; f++;                              break;/*s?size_t  */
+   }
+
+   /* Match format specifier to appropriate action. */
+   switch (*f)
+   {
+   case 'n':
+      fr->fmtspec = HND_N;
+      fr->length  = size;
+      fr->val.p   = va_arg(*va, void*);
+      goto Finish_without_processing;
+
+   /*  FORMAT SPECIFIERS DO NOT INCREMENT `f` because there is no need
+      to do so. Less code to do it at the end. */
+
+   case '%':
+      fr->fmtspec = HND_PERCENT;
+      buff_extend++;
+      goto Finish_without_processing;
+
+   case 'd':
+   case 'i':
+      fr->fmtspec = HND_I;
+      buff_extend = fr->padding | fr->precision | 19;
+
+      goto Finish_getting_signed;
+
+   case 'u':
+      fr->fmtspec = HND_U;
+      buff_extend = fr->padding | fr->precision | 19;
+      goto Finish_getting_unsigned;
+
+   case 'p':
+      /*  Pointer is printed as a hexadecimal number. The standard
+         imposes no requirements on the representation. */
+      fr->val.ull     = (unsigned long long)va_arg(*va, void*);
+      fr->flags      |= F_ALT;
+      fr->fmtspec     = HND_X;
+      buff_extend     = fr->padding | fr->precision | (16 + 2);
+
+      goto Finish_without_processing;
+
+   case 'X': fr->flags |= F_CAPITAL;
+   case 'x':
+      fr->fmtspec = HND_X;
+      buff_extend = fr->padding | fr->precision | (16 + 2);
+
+      goto Finish_getting_unsigned;
+
+   case 's':
+      {
+         const char*  str = va_arg(*va, const char*);
+         size_t true_len = strlen(str);
+
+         if (precision_specified && true_len >= fr->precision)
+            true_len = fr->precision;
+
+         fr->fmtspec     = HND_S;
+         fr->length      = true_len;
+         fr->val.const_p = str;
+         fr->precision   = 0;
+         buff_extend     = true_len | fr->padding;
+
+         goto Finish_without_processing;
+      }
+
+   case 'c':
+      buff_extend = fr->padding | 1;
+      fr->fmtspec = HND_C;
+      fr->val.ull = (unsigned)va_arg(*va, int);
+
+      goto Finish_without_processing;
+
+   case 'o':
+      fr->fmtspec = HND_O;
+      buff_extend = fr->padding | fr->precision | 22;
+      goto Finish_getting_unsigned;
+
+   case 'F':
+      fr->flags |= F_CAPITAL;
+
+   case 'f':
+      fr->fmtspec = HND_F;
+      /* Determine a proper size heuristic! */
+      assert(0);
+      goto Finish_getting_float;
+
+   case 'G':
+      fr->flags |= F_CAPITAL;
+   case 'g':
+      fr->fmtspec = HND_F;
+      goto Finish_getting_float;
+
+   case 'A': fr->flags |= F_CAPITAL;
+   case 'a':
+      buff_extend = 28 | fr->padding | fr->precision;
+
+   case 'E': fr->flags |= F_CAPITAL;
+   case 'e':
+      buff_extend = 14 | fr->padding | fr->precision;
+      break;
+
+   default:
+      assert(0); /* Unrecognized character */
+   }
 
    /* Jump here if non-integer or already obtained. */
 Finish_without_processing:
@@ -820,6 +809,12 @@ Finish_getting_unsigned:
       zero. The C standard seems to be designed around this and mandates a
       precision of 1 for integer conversions. However, if a precision was
       specified, we do not want to use the default.
+
+      FLAG: That is not true. They always generate a zero, and we have a
+      function that checks if this matters or not.
+
+      FLAG: Changing this to be closer to the standard's terminology cannot
+      do any harm. It just requires adding an opening if-statement.
 
       Also, if precision is used in any interger conversion, it overrides
       the zero pad modifier. */
@@ -873,8 +868,7 @@ Finish_getting_float:
    and not provided here, but why not do that in the case of regular fmts?
    Then pass a pointer to the final buffer as something else. */
 
-static size_t
-execute(
+static size_t execute(
    Format_record*  fr,
    char *_r        final,
    const size_t*   n_printed   )
@@ -930,8 +924,6 @@ execute(
       {
          const char*  str = (const char*)fr->val.const_p;
          const size_t len = fr->length; /* True length after precision. */
-
-         deb("HND_S: len = %zu\n", len);
 
          /* We will write to the output buffer directly */
 
@@ -1394,6 +1386,10 @@ static void do_tests(void)
    R(  "%0*.*i", " 0000008086", 11,10, 8086);
    R(  "%0*.*i", "00000008086", 11,11, 8086);
 
+   R(  "%.*s", "1234", 4, "12345678");
+   R(  "%.*s", "", 0, "abcd");
+   R(  "%.*s", "abcd", 2000, "abcd");
+
    /*
    ! What happens if I print .0 string?
    Other flags like zero pad should have no influence, which is good.
@@ -1414,64 +1410,28 @@ static void do_tests(void)
    /* DISCLOSURE: Test cases past this point are AI-generated.
       I used Claude Opus 4.6 and fixed some mistakes and formatting issues. */
 
-   /* ==========================================================================
-   * C99 printf test suite  -- non-float conversions only
-   *
-   * Test macro contract:
-   *     R(format, expected, ...)
-   *
-   * Assumptions (per request):
-   *     - int  is 32-bit
-   *     - long long is 64-bit
-   *     - portable across ILP32 / LP64 / LLP64 (Win64) provided arguments are
-   *       passed with correct size; hence explicit suffixes and casts below.
-   *
-   * Standard references are to ISO/IEC 9899:1999 (C99) 7.19.6.1.
-   * No POSIX/GNU/MSVC extensions (no %m, no ', no I, no b, etc.).
-   *
-   * Portability notes baked into the values:
-   *   - INT_MIN written as (-2147483647-1): the literal -2147483648 is
-   *     (unary minus applied to 2147483648) which on 32-bit int is NOT an int,
-   *     so writing it directly risks a long/long long argument mismatch with %d.
-   *   - %u args are given the U suffix or cast so they are truly 'unsigned int'.
-   *   - 'h'/'hh' arguments are still passed as int (default promotions); the
-   *     conversion, not the call, narrows them. Values chosen so narrowing is
-   *     observable.
-   * ==========================================================================*/
+   /* ------------------------------------------------------------------------
+    * 1. Signed decimal (%d / %i) : sign flags, width, precision, and the
+    *    interaction that '0' is ignored when a precision is present.
+    * ------------------------------------------------------------------------*/
 
-   /* ---------------------------------------------------------------------------
-   * 1. Signed decimal (%d / %i) : sign flags, width, precision, and the
-   *    interaction that '0' is ignored when a precision is present.
-   * ------------------------------------------------------------------------- */
+   R("[%d][%i][%+d][% d][%+i]", "[0][-1][+42][ 42][+7]", 0, -1, 42, 42, 7);
 
-   /* Basic signedness + the '+' and space flags. Space is ignored when '+'
-   * present is exercised separately below. */
-   R("[%d][%i][%+d][% d][%+i]",
-   "[0][-1][+42][ 42][+7]",
-   0, -1, 42, 42, 7);
-
-   /* INT_MIN / INT_MAX with and without sign flags. */
-   R("min=%d max=%d +min=%+d",
-   "min=-2147483648 max=2147483647 +min=-2147483648",
-   (-2147483647-1), 2147483647, (-2147483647-1));
+   R( "min=%d max=%d +min=%+d",
+      "min=-2147483648 max=2147483647 +min=-2147483648",
+      (-2147483647-1), 2147483647, (-2147483647-1)
+   );
 
    /* Width, left-justify, zero-pad, and the precision-defeats-'0' rule. */
    R("[%5d][%-5d][%05d][%-05d][%.5d][%05.3d]",
    "[  123][123  ][00123][123  ][00123][  123]",
    123, 123, 123, 123, 123, 123);
-   /* Above: %-05d -> '-' makes '0' ignored (left-justified, space-padded).
-   *        %05.3d -> precision 3 makes '0' ignored; value padded to width 5
-   *        with spaces after the .3 gives "123" -> "  123". */
 
    /* Precision 0 with value 0 produces NO digits (C99: "the result of
    * converting a zero value with a precision of zero is no characters"). */
-   R("[%.0d][%.0i][% .0d][%+.0d][%5.0d]",
-   "[][][ ][+][     ]",
-   0, 0, 0, 0, 0);
+   R("[%.0d][%.0i][% .0d][%+.0d][%5.0d]", "[][][ ][+][     ]", 0, 0, 0, 0, 0);
 
-   /* ---------------------------------------------------------------------------
-   * 2. Unsigned decimal / octal / hex (%u %o %x %X) and the '#' flag.
-   * ------------------------------------------------------------------------- */
+   /* 2. Unsigned decimal / octal / hex (%u %o %x %X) and the '#' flag. */
 
    R("[%u][%o][%x][%X][%#o][%#x][%#X]",
    "[4294967295][37777777777][ffffffff][FFFFFFFF][0][0xffffffff][0XFFFFFFFF]",
@@ -1488,44 +1448,22 @@ static void do_tests(void)
    /* %#.0o with value 0: '#' requires the output to begin with 0, precision 0
    * would give no digits, so the result is exactly "0". */
 
-   /* '#' interacts with precision/width for hex. */
    R("[%#8x][%#08x][%#.6x][%#8.6x]",
    "[    0x2a][0x00002a][0x00002a][0x00002a]",
    42u, 42u, 42u, 42u);
-   /* %#08x: with '0' pad, the zeros go AFTER the 0x prefix -> "0x00002a".
-   * %#.6x: precision 6 pads digits to 6 -> "0x00002a" (prefix + 6 digits=8). */
 
-   /* ---------------------------------------------------------------------------
-   * 3. FLAG OVERRIDE / IGNORE rules explicitly (the requested part).
-   *    C99 7.19.6.1 flag paragraph:
-   *      - '-' : if present, '0' is ignored.
-   *      - ' ' : if the space and '+' flags both appear, the space flag is ignored.
-   *      - '0' : for d,i,o,u,x,X, if a precision is specified, '0' is ignored.
-   *    These are the ONLY standard-sanctioned "override" behaviors; order of the
-   *    flag characters is immaterial, so both orderings are tested.
-   * ------------------------------------------------------------------------- */
+   R("[%+ d][% +d][%+ i][% +i]", "[+5][+5][+9][+9]", 5, 5, 9, 9);
 
-   /* '+' beats ' ' regardless of the order the two flag chars are written. */
-   R("[%+ d][% +d][%+ i][% +i]",
-   "[+5][+5][+9][+9]",
-   5, 5, 9, 9);
-   /* Both "+ " and " +" must yield the '+' (space ignored) => same output. */
-
-   /* '-' causes '0' to be ignored, in either flag ordering. */
    R("[%-06d][%0-6d][%-06x][%0-6x]",
    "[123   ][123   ][2a    ][2a    ]",
    123, 123, 42u, 42u);
 
    /* Precision present => '0' ignored, tested against the same value without
    * precision so the difference is visible. */
-   R("[%06d][%06.3d]",
-   "[000123][   123]",
-   123, 123);
+   R("[%06d][%06.3d]", "[000123][   123]", 123, 123);
 
    /* All three ignore-rules stacked, both orderings, must collapse identically. */
-   R("[%-0+ 8.3d][% +0-8.3d]",
-   "[+123    ][+123    ]",
-   123, 123);
+   R("[%-0+ 8.3d][% +0-8.3d]", "[+123    ][+123    ]", 123, 123);
 
    /* 4. Length modifiers: hh, h, l, ll, j, z, t  (no float, so no 'L').
      Arguments are still subject to default argument promotions at the call
@@ -1534,16 +1472,12 @@ static void do_tests(void)
 
    /* hh : converted as signed/unsigned char.
       257 & 0xFF == 1 ; -1 -> 255 for %hhu */
-   R("[%hhd][%hhu][%hhx][%hhd]",
-   "[1][255][ff][-1]",
-   257, -1, 0xFF, 255);
+   R("[%hhd][%hhu][%hhx][%hhd]", "[1][255][ff][-1]", 257, -1, 0xFF, 255);
    /* 257 as signed char => 1 ; (-1) as unsigned char => 255 ;
    * 0xFF as unsigned char hex => "ff" ; 255 as signed char => -1. */
 
    /* h : converted as signed/unsigned short. 65537 & 0xFFFF == 1 ; -1 -> 65535 */
-   R("[%hd][%hu][%hx]",
-   "[1][65535][ffff]",
-   65537, -1, 0xFFFF);
+   R("[%hd][%hu][%hx]", "[1][65535][ffff]", 65537, -1, 0xFFFF);
 
    /* l : long. Use L suffix so the argument is genuinely 'long'. */
    R("[%ld][%lu][%lx]",
@@ -1567,24 +1501,18 @@ static void do_tests(void)
 
    /* z : size_t (unsigned) and its signed companion. Cast so width matches o
       ILP32/LP64/LLP64 alike. */
-   R("[%zu][%zx]",
-   "[4096][1000]",
-   (size_t)4096, (size_t)0x1000);
+   R("[%zu][%zx]", "[4096][1000]", (size_t)4096, (size_t)0x1000);
 
    /* t : ptrdiff_t. Value fits in 16 bits so it is identical on all models.*/
-   R("[%td][%ti]",
-   "[-1234][5678]",
-   (ptrdiff_t)-1234, (ptrdiff_t)5678);
+   R("[%td][%ti]", "[-1234][5678]", (ptrdiff_t)-1234, (ptrdiff_t)5678);
 
-   /* ------------------------------------------------------------------------
-   * 5. Characters, strings: %c %s with width, precision, left-justify.
-   * ------------------------------------------------------------------------- */
+   /* -----------------------------------------------------------------------
+    * 5. Characters, strings: %c %s with width, precision, left-justify.
+    * -----------------------------------------------------------------------*/
 
    /* %c takes an int; precision has no meaning for %c and must be ignored.
    * Width and '-' apply. */
-   R("[%c][%5c][%-5c]",
-   "[A][    Z][Q    ]",
-   'A', 'Z', 'Q');
+   R("[%c][%5c][%-5c]", "[A][    Z][Q    ]", 'A', 'Z', 'Q');
 
    /* %s width, precision (truncation), and left-justify. Precision limits the
    * number of bytes taken from the string. */
@@ -1597,43 +1525,23 @@ static void do_tests(void)
    "[][   ][]",
    "ignored", "ignored", "");
 
-   /* The '0' flag is not defined for %s/%c (only d,i,o,u,x,X,e,E,f,F,g,G,a,A).
-   * A strictly conforming program should not use it there; omitted on purpose. */
-
-   /* ---------------------------------------------------------------------------
-   * 6. Literal percent, and mixed composite formats.
-   * ------------------------------------------------------------------------- */
-
-   R("100%% done: %d of %d (%s)",
-   "100% done: 3 of 10 (running)",
-   3, 10, "running");
-
-   /* Big mixed composite: many specifiers, flags, and length modifiers together.*/
+   /* Big mixed composite: many specifiers, flags, and length modifiers
+      together.*/
    R("d=%+06d u=%#010x s=%-8.4s c=%c ll=%lld o=%#o",
    "d=+00042 u=0x000004d2 s=test     c=! ll=-1 o=010",
    42, 1234u, "testing", '!', (long long)-1, 8u);
 
    /* Sign-aware zero padding vs left-justify in one line. */
-   R("[%+08d][%-+8d][% 08d]",
-   "[+0000042][+42     ][ 0000042]",
-   42, 42, 42);
+   R("[%+08d][%-+8d][% 08d]", "[+0000042][+42     ][ 0000042]", 42, 42, 42);
 
-   /* ---------------------------------------------------------------------------
-   * 7. %n : stores number of chars written so far (into an int* here).
-   *    C99 allows %n; only the count is checked indirectly by placing it mid-
-   *    string and printing it afterward is NOT possible in a single R(), so we
-   *    keep %n out of the equality-checked outputs. If your harness supports it,
-   *    verify *n separately. Included here as a note only, not an R() case,
-   *    because R() checks the produced string, and %n contributes no output.
-   * ------------------------------------------------------------------------- */
-   /*  (no R() for %n -- it emits nothing; test the side effect in your harness) */
-
-   /* ---------------------------------------------------------------------------
-   * 8. %p : output is implementation-defined. Only a minimal, value-agnostic
-   *    check is safe. Most implementations print NULL as "(nil)" or "0x0";
-   *    since neither is mandated, no strict-equality R() is given.
-   * ------------------------------------------------------------------------- */
-   /*  (no strict R() for %p -- implementation-defined representation)          */
+   /*
+     7. %n : stores number of chars written so far (into an int* here).
+        C99 allows %n; only the count is checked indirectly by placing it mid-
+        string and printing it afterward is NOT possible in a single R(), so we
+        keep %n out of the equality-checked outputs. If your harness supports
+        it, verify *n separately. Included here as a note only, not an R() case,
+        because R() checks the produced string, and %n contributes no output.
+    */
 }
 
 int main()

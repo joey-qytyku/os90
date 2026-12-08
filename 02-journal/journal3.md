@@ -4880,3 +4880,211 @@ I have to correctly handle flags being in different orders. Perhaps with a goto.
 Both should be correct, although space doesn't do anything. I have plenty of test cases that harden against non-standard behaviors.
 
 The result will be smaller code that is likely faster too, and it will be easier to understand. if-statements are fine. Use the tool that completed the task.
+
+## Success
+
+All 132 tests worked. I only had to correct one issue.
+
+## Other ideas for printf
+
+Why do generators always output at least one zero?
+
+The way that printing nothing is handled is very fragile and probably best avoided. It is a hack I introduced to pass certain test suites.
+
+In fact, the current method is totally redundant:
+```
+if (HND_NOTHING_WHEN_PADD0_AND_VAL0(fr->fmtspec) && fr->val.ull == 0)
+{
+  first_char = b + SIZEOF_B;
+  goto end;
+}
+```
+
+Is it though? It is more an issue of the default padding.
+
+Also, handle nothing is a strange idea because the %i modifier just prints the sign when the precision is 0. That means it needs special handling.
+
+It is more about handling a required edge case. For octal, it uses the # option to print zero even if precision is zero.
+
+So I can either do one check or I can do multiple.
+
+## Missing tests
+
+I don't have any that test `%.*s`.
+
+I added some. Now I need to reformat Claude's comments in the test cases.
+
+# 5 December 2026
+
+I want to make the operating system, not the C library. However, one is a prerequisite.
+
+## Organizing the C library
+
+Most C libraries use multiple directories. Nearly all in fact.
+
+Usually it goes like this:
+```
+stdio
+stdlib
+string
+regex
+dl
+```
+
+glibc and musl do this. What about watcom?
+
+Yes, it looks like that too.
+
+So I should consider using subdirectories.
+
+## stdio
+
+stdio does not actually require an operating system or system calls because C defines `FILE*` as an abstract data structure.
+
+However, creating and accessing FILE objects requires memory allocation in practice, which requires an operating system.
+
+If I call printf, where does it go? Or fopen, where does it get a FILE object from? This has to be defined by the OS, but is irrelevant to the stdio implementation. There is only the basic structure.
+
+There are embedded C libraries that allow calling printf. The user has to decide where the output goes, which can be a UART or text terminal.
+
+## Structure of FILE, ungetc
+
+So far, I have this:
+```
+typedef struct {
+    unsigned long   __fpos;
+    unsigned        __eof:1;
+    unsigned        __enbuff:1;
+    unsigned        __iobuff:2;
+    char*           __buf;
+    char            __pushback;
+    unsigned short  __dos_handle;
+    unsigned long (*__op)(unsigned, ...);
+} __FILE;
+```
+
+I wrote it without thinking much.
+
+### The ungetc function
+
+ungetc does the opposite of getchar. It puts the character back, such that a subsequent getchar will read it. It is used for lexing inputs, where peeking ahead is necessary.
+
+Does it affect other functions?
+
+For binary streams, it decrements the file position. For text streams, it is unspecified until the pushed back character is read.
+
+Technically, this doesn't mean that much.
+
+The pushed back character is also discarded by repositioning calls.
+
+Does it affect the other calls?
+
+Yes, it does. fread is affected by ungetc. One can think of it as being an extension to the buffer.
+
+Does the standard concretely define the buffering types at all? I think Windows doesn't support line buffering at all.
+
+No, it just says what is intended, but it does not require the behavior. stdio can work in systems that don't even have actual files.
+
+_IONBF can be "flush immediately after write". However, it is allowed to be passed a null pointer as a buffer.
+
+## `__restrict__` should be pruned in headers
+
+It adds very little and makes the headers harder to read. Non-essential restrict qualifiers should be eliminated.
+
+For the function signature it adds next to nothing except maybe compiler warnings. It also has zero impact on code gen for callers.
+
+So some functions will keep it but if it impedes on readability, I can remove it.
+
+Maybe, but is that compliant with standards?
+
+I will instead remove argument names.
+
+# 6 December 2026
+
+## C library
+
+How do I handle float-dependence?
+
+### The idea
+
+I will use external functions for everything float related. printf itself will call them. That means float formatting for hex is also done outside.
+
+One folder will contain anything that is float only.
+
+If float is disabled, the calls will be replaced with dummies that do nothing.
+
+strtod and strtold will have to be in this folder.
+
+## How to move on to the kernel
+
+printf is already production-ready for systems development. It has improved with the new test cases and faster reading of the format string.
+
+The string and memory library is another issue. Some functions are tested and working, especially if written in C, and the assembly ones are mostly not.
+
+Claude wrote a stress test program, but it uses some functions I have not added yet. They have to be.
+
+I don't currently have memmove.
+
+## memmove
+
+The idea is to fall back to memcpy if the overlap is not a problem and maybe use a different slower method otherwise.
+
+Non-overlapping copy is the same as memcpy.
+
+If we copy the block forward, we have to use backward copying to avoid overwriting the source.
+
+If we copy the block backward and it overlaps, we should be able to use memcpy, even if technically undefined.
+
+Detecting the overlap and also the type is expensive, but memmove is expected by developers to be slower.
+
+## ATM
+
+I have a lot of different ideas for ATM. I should probably write them all down in one document.
+
+One idea is to use immediate mode and other means of making TUI programming more convenient using the performance savings of a TUI. Internally not much changes.
+
+I also want it to work on the UNIX terminal.
+
+# 7 December 2026
+
+## ATM continued
+
+I would just use retained state. Immediate mode is slightly experimental.
+
+More thinking will be required.
+
+```c
+
+static void program_main()
+{
+   struct desktop_win* dw = 0;
+   struct client_area* cl_area = 0;
+
+   dw = deskwin_create(10,10, 30,20, DW_CLOSE | DW_MIN | DW_MAX, "Example");
+
+   cl_area = deskwin_get_client_area(dw);
+
+
+}
+
+int main()
+{
+   atm_init();
+   /* These may need to have a hierarchy, like a tree,
+      so that they initialize correctly. */
+   register_main_loop(program_main);
+   atm_fini();
+}
+```
+
+I will use retained state. It is easier to optimize.
+
+ATM will take inspiration from JavaFX and include things like:
+- stack pane
+- grid pane
+- anchor pane
+- anchoring in general
+
+I can also use some kind of DOM-like object model to add appendages to window or rectangle objects. It could in theory be serialized from the disk like resource files.
+
+This can include interfaces with stable ABI.
