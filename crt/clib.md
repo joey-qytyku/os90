@@ -15,21 +15,19 @@ OS/90 aims for compliance with C99 minus the C95 library additions, and does not
 
 ## Project directory
 
-The top-level directories are not unusual. Each header or major group of functions gets on
+The top-level directories are not unusual. Each header or major group of functions gets a subdirectory.
 
 ## Build process and significant defines
 
 ### Macros during build
 
-* `__TESTING_LIBC`: Allows the insertion of a `main` function for testing
+* `__TESTING_LIBC`: Allows the insertion of a `main` function for integrated tests.
 
 ### Floating point
 
 OS/90 requires an FPU, but the kernel cannot use it directly.
 
 Any code that uses floating point operations must go in the `float` directory. In the event of a freestanding build for linking with the kernel, these functions instead compile to stubs that do nothing and should not be called.
-
-
 
 ### Artifacts
 

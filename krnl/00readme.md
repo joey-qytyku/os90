@@ -20,7 +20,9 @@ Fundamentally, the OS uses a stack data structure for each thread to simulate th
 
 ### Hardware Interrupts
 
-When a hardware interrupt occurs, the thread is compelled by the kernel to continue execution at a handler. The handlers are always in 32-bit ring-9 protected mode. They can schedule a simulated interrupt for any thread by pushing to the service stack.
+> I had some ideas for handling exceptions or interrupts. On entry, I can check if one was scheduled and ensure that it executes after we are done.
+
+When a hardware interrupt occurs, the thread is compelled by the CPU to continue execution at a handler. The handlers are always in 32-bit ring-0 protected mode. They can schedule a simulated interrupt for any thread by pushing to the service stack.
 
 > The scheduler calls specialized routines for modes and rings.
 
@@ -62,3 +64,9 @@ The flow of this operation will be:
     - Is it a real mode callback
         - Yes
     - Kernel
+
+## Module loading
+
+Every EXE or DLL is a module, and there is one loader and dynamic linker in the kernel. Automatic dependency tracking is provided using a directed graph and internal adjacency matrix, which is used to do garbage collection.
+
+A fixed number of modules can be loaded at one time.

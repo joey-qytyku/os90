@@ -78,9 +78,7 @@ static void add96(unsigned* v, unsigned a)
         "addl %3,%0\n\t"
         "adcl $0,%1\n\t"
         "adcl $0,%2"
-        :"+rm"(v[0]),
-         "+rm"(v[1]),
-         "+rm"(v[2])
+        :"+rm"(v[0]), "+rm"(v[1]), "+rm"(v[2])
         :"r"(a)
         :"cc"
     );
@@ -134,7 +132,6 @@ ullong _read_int(
 
    Bound = OverflowCheckTable[(Is64Bit << 2) | (IsSigned << 1) | NegateResult];
 
-   /* https://youtu.be/poz6W0znOfk?list=RDpoz6W0znOfk */
    if (Base == 0) {
       if (MStr[0] == '0') {
          if ((MStr[1] == 'x' || MStr[1] == 'X') && LUT(MStr[2]) < 16) {
