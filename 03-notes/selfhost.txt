@@ -1,0 +1,77 @@
+�����������������������������ͻ
+� Self-hosting OS/90 from DOS �
+�����������������������������ͼ
+
+If you see strange symbols, that is because this document is written in
+extended ASCII for easy viewing in DOS.
+
+You do not need to be a programmer of any kind, but some experience with
+command line tools and hardware configurations is required.
+
+================================================================================
+ Dependencies
+================================================================================
+OS/90 is built using the GNU Compiler Collection. DJGPP is a port of GCC and
+other utilities to MS-DOS.
+
+You must install the DJGPP ports of the following software
+
+    - GCC (the C compiler)
+    - binutils
+    - GNU Make
+    - bash
+    - coreutils
+
+bash and Make should be relatively new.
+
+GCC 2.7.2 is the minimum version, but any newer version can be used depending
+on the system performance.
+
+There are also two programs which should be built from source or downloaded
+
+    - JWasm
+    - Netwide Assembler (NASM)
+
+Both assemblers should be built with minimal features and debugging off. NASM
+is very bloated by default.
+
+For nasm, add these to the configure command arguments:
+    --disable-largefile
+    --disable-gdb
+    --disable-debug
+
+Also add the following to the environment:
+    export "CFLAGS=-DOF_ONLY -DOF_COFF -DOF_BIN"
+
+In theory, you could use MASM 6.0 instead, but it may require changes to the
+build system, or an external linker.
+
+================================================================================
+ System requirements
+================================================================================
+
+- MS-DOS 6.0+ or workalike
+- Pentium CPU
+- 16M of memory
+- 10M of free disk space
+- Long file name driver or DOS 7.0
+
+Recommendations:
+- SMARTDRV
+- Defragment the drive
+- ATA disk accelerator program (READ_MULTIPLE or UDMA)
+- 2M ramdisk used as DJGPP temporary
+- DOS executable packer
+  - aPACK, WWPACK, EXEPACK, LZEXE
+- UPX
+
+YOU MUST UNINSTALL THE LONG FILE NAME DRIVER BEFORE BOOTING OS/90 BECAUSE IT
+LIKELY DOES NOT KEEP A PROCESS-LOCAL CONTEXT FOR CURRENT DIRECTORIES! After
+installation, OS/90 does not require the use of a FAT driver at all, or VFAT
+support of any kind.
+
+A 16-bit executable packer can be used to compress OS90.EXE, which also embeds
+the kernel image, to possibly improve boot time. OS/90 programs can be
+compressed using UPX because they use the DJGPP format.
+
+

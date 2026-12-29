@@ -5088,3 +5088,22 @@ ATM will take inspiration from JavaFX and include things like:
 I can also use some kind of DOM-like object model to add appendages to window or rectangle objects. It could in theory be serialized from the disk like resource files.
 
 This can include interfaces with stable ABI.
+
+# 17 December 2026
+
+## Overlay filesystem
+
+I can support the most basic form of FAT and use an overlay filesystem.
+
+Names can reference inodes that are index by something resembling the $MFT in NTFS. I can also hash the real name of the file into the extension using base36 encoding.
+
+I would prefer a different encoding with at least the 16-bit range so that I can use CRC-16.
+
+# 29 December 2026
+
+An overlay filesystem is a better idea. LFN is widely supported but is very inefficient due to the 16-bit null-terminated encododing.
+
+The hypothetic structure would include:
+- inodes for unique identification
+- Real file names stored inside a file in no particular order
+- The physical file names can be encoded as hashes for faster lookups.

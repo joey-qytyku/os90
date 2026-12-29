@@ -1,0 +1,396 @@
+================================================================================
+	Scheduler
+================================================================================
+
+> There is good content here but the API is completely outdated
+
+OS/90 has a fully preemptive reentrant kernel and time slicing scheduler. The kernel can schedule tasks while it is running without the need for event scheduling and is able to handle certain exceptions concurrently.
+
+The scheduler is percentage based. Time slices are 1 milisecond long. Time slices are taken from a pool of 1000 miliseconds and each task gets at least 1 MS. This means that OS/90 has a true concept of "CPU usage" as a fraction. If there is only one task with a time slice of 10 MS, then 1% of the CPU is being used. The remaining 99% are given to the idle thread.
+
+The reason why this is done is because the number of time slices given to a task in an isolated context is not an accurate way to ensure accurate scheduling. Percentage-based scheduling should not be construed as permitting real-time programming.
+
+--------------------------------------------------------------------------------
+	Context Theory
+--------------------------------------------------------------------------------
+
+Understanding the OS/90 scheduler requires knowing the meaning of a context. In OS/90, a context is the machine state of a thread of execution which may be currently in execution, entered, exited, or switched to another. Contexts are described by types in OS/90 based on how the scheduler interacts with them.
+
+Functions provided by the kernel are specified to work in certain contexts.
+
+Context types can be considered similar to Windows NT IRQ Levels (obviously much simpler) because it defines situations in which code in one context cannot be preempted by code in another, and determines the correct transfer of control flow.
+
+	Interrupt Handler (or TI)
+	~~~~~~~~~~~~~~~~~~~~~~~~~
+o External interrupt handler.
+o Interrupts are OFF and only approved functions may be used
+o Any function called must be fully reentrant or internally CLI/STI guarded to prevent reentrancy problems.
+o Preemption off.
+o May never give control to any code made for other contexts.
+o In general, reentrant code is IRQ-safe but that may not always be the case depending on what the code does.
+o Not schedulable or restartable like the others.
+o MUST EXECUTE AND ACCESS LOCKED MEMORY ONLY. NO FAULTS EVER.
+o No faults should be caused while trying to enter TI (e.g. unlocked memory or exception while accessing the IDT or IDT entry)
+
+The other contexts are controlled by the transfer of state mechanism of the scheduler, which is implemented in TI itself, thereby making TI unschedulable.
+
+	  T0
+	~~~~~~
+
+o Voluntary interrupts disabled section
+o Entered from T1 or T2 by disabling interrupts
+o Preemption off
+o Exceptions are not acceptable, including page faults
+o Yield is currently not allowed
+
+Be careful with this. The main use is interacting with hardware devices.
+
+	  T1
+	~~~~~~
+o Preemption is disabled but interrupts remain the same. Entered by incrementing the local preemption counter.
+
+	  T2
+	~~~~~~
+
+o Preemption and interrupts are on
+o Exceptions are safe to generate
+o Mutexes are safe
+
+TI, T0 and T1 are preemption-off contexts.
+
+T0, T1, and T2 are thread local contexts. This means that yielding to another task from an interrupts off section is perfectly possible. The preemption counter is local to each process, so yielding from a preemption off thread will continue running other tasks normally.
+
+TI is not a schedulable and restartable context.
+
+There is ONE exception to this system. The FPU IRQ#13 handler represents more of a trap or system entry than an actual IRQ since it is a synchronous event caused only by user mode.
+
+	How Do I Get the Current Context Type?
+	~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The answer: you don't. It is already known, and code should be specified for specific contexts or recieve that information. The OS intends that T2 is the main mode of operation for almost all kernel-mode code.
+
+Sometimes, it is necessary for debugging.
+
+If interrupts are off, it is TI or T0. The distinction is not that important.
+
+	Yield Semantics In Detail
+	~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Mutex locks and other synchronization primitives all have implicit yield characteristics to avoid wasting CPU time. This means that no-preemption and no-interrupts sections have weak guarantees that depend on what function calls are used
+
+Each API call has this specified somewhere.
+
+> Any changes to the API will not break compatibility with a previous standard version. If the concurrency safety changes to be more relaxed, old code will not be effected.
+
+	 Concurrency Safety Guidelines
+	~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+OS/90 has a fully preemptible kernel and almost everything is subject to the rules of concurrency.
+
+All memory pages are locked in OS/90 by default. Ensure that locked memory is used for all kernel mode stacks and and code that needs to be called by a TI context.
+
+API descriptions should describe the virtual memory safety. If locked memory must be used, such a fact will be specified. Changing page properties of any sort on pointers returned is not always legal, especially if a constant pointer is returned.
+
+o Never lock or unlock a page that is not allocated by the memory API, especially real mode memory, as this can interfere with thread safety.
+
+o Never hold a lock within an ISR ever, or use any other primitive. You may test a lock, however, though caution is advised.
+
+o Never hold a lock in T0 or T1.
+
+o Never yield in T0 or T1.
+
+o Locked pages must be used for all kernel stacks and interrupt service routines. Never unlock such pages.
+
+o Reentrant functions can only be reentrant if the data they reference is thread-local. sprintf is reentrant in OS/90 but can be made non-reentrant if it outputs to a global buffer.
+	- It is fine to allocate memory before calling because it is reserved, but it should be locked right away.
+	- It is easy to lock memory allocated by the kernel malloc. lmalloc locks the entire page and maintains counts internally to automatically unlock upon free.
+
+o Reentrancy is violated if data owned in any way by another thread is accessed.
+	- A function is reentrant if it refuses to access data that it somehow knows to be inaccessible within the rules, perhaps by returning an error or indicator to try again.
+	- The only data that can be accessed is either read only memory or the kernel mode stack used by the caller.
+
+o Reentrant functions must only call other reentrant functions or functions that do not violate reentrancy given any input (failiure or refusal).
+
+o Reentrant functions can use unlocked stacks and memory in user mode. In the kernel, things are complicated. It is theoretically possible for the page fault handler to be invoked by a reentrant function, and that page fault handler calls the reentrant function! This is a hazard for any callbacks used by the memory manager.
+	- No OS/90 function provided by the developer(s) will EVER claim to be reentrant unless it uses only unlocked memory and fails otherwise deliberately or declares such behavior undefined. Third-party software does not need to follow this.
+	- Callbacks are generally quite dangerous for reentrancy. Be careful.
+
+o Atomic data structures such as locks must always exist on locked pages.
+	- The rationale is that a page fault handler will run in a preemptible context and there is no guarantee that the lock will behave properly because the access is deffered and the lock could possbly be accessed by an exception handler.
+	- For this reason, lock used outside the kernel have to be created dynamically. You must create a lock and lock it by handle rather than by address.
+- Only functions capable of running in a certain Tx should be used in a given context.
+
+- Any user-provided atomics must call S_Yield somewhere.
+
+--------------------------------------------------------------------------------
+	Task Control
+--------------------------------------------------------------------------------
+
+S_Terminate()
+S_ExecKernelThread()
+S_NewTask()
+S_Yield()
+S_Sched()
+S_Deactivate()
+
+S_TaskInKernel()
+S_WaitForExitKernel()
+
+	Task Block Structure
+	~~~~~~~~~~~~~~~~~~~~
+
+Every task has a semi-opaque 4096-byte structure called a task block (TASK in C code). Because it contains a kernel mode stack, it is possible to find using a simple stack calulation.
+
+Task blocks never move upon allocation because they are 4K (smallest memory unit). Upon creation, task blocks are permanently stuck to the virtual address where they are mapped and are in locked memory.
+
+Interrupts must be off while accessing the task block. Interrupt redirection depends on this to reduce redirection latency once IRQ#0 schedules the simulated IRQ.
+
+A fake IRQ can only go to a task that is NOT in the kernel. More on this in the interrupts section.
+
+--------------------------------------------------------------------------------
+	Task Registers
+--------------------------------------------------------------------------------
+
+There are a few scenarios:
+o Kernel mode accesses the user context of the current task
+o Kernel mode accesses the task context of a non-current task in user
+o Kernel mode accesses the context of another kernel task
+
+In the first scenario, the correct thing to do is to get the address of the entry stack frame. This is an STDREGS structure that is popped off the stack to go back to user.
+
+In the second and third scenario, the save buffer in the start of the task block is used.
+
+This is quite complicated so get ready. The scheduler uses bimodal threads just like most other multitasking operating systems. This means that one schedulable entity can represent a context in ring-0 or ring-3. A task is both ring-0 and ring-3, but not at the same time.
+
+The register save buffer in the task block is one of these:
+- The context of a kernel mode thread that IS NOT CURRENTLY RUNNING (of course, only one is running at once and there is no reason to access your own buffer since it will do nothing.)
+- The context of a user mode thread that IS NOT CURRENTLY RUNNING
+
+The RSB is ONLY used when switching tasks and is the image of the registers while the task was running before the IRQ#0 interrupt.
+
+For SV86 hooks, the REGS pointer is provided automatically. When accessing the registers of the current task for other situations, it is correct to access the register image on the stack frame.
+
+The register save buffer very rarely has to be used. One situation would be providing some kind of service using one thread but for multiple tasks, or using a debugger.
+
+> Accessing the saved stack registers of a thread that is in kernel should 100% be avoided. It could of course work, but there is essentially no need. If a worker thread is needed to perform a job, it should be passed the PSTDREGS only.
+
+An example of accessing user registers would be the DPMI implementation. It has to do this a lot. It uses the saved stack variables to return outputs of function calls.
+
+Anyway, here are the calculations used to get both:
+```
+GET_OTHERS_RSAVE /* Nothing, it already points to it */
+GET_MY_UREGS     ESP & (~4095) + (4096 - 80)
+```
+>>>>> Wait WHAT????
+
+--------------------------------------------------------------------------------
+	Task API
+--------------------------------------------------------------------------------
+
+S_SelfTerminate()
+S_ExecKernelThread()
+S_Yield()
+S_Sched() // What is this???
+S_Deactivate()
+S_TaskInKernel()
+S_Terminate()
+
+................................................................................
+	S_NewTask();
+................................................................................
+Can I integrate the VM context with this?
+
+................................................................................
+	VOID S_SelfTerminate(VOID);
+................................................................................
+
+Recommended function for terminating the active thread. This is useful for managing KTHREADS as it does not need a task handle and is reentrant.
+
+Internally disables interrupts, so T0 is safe.
+
+About:
+- T0, T1, T2
+- Effectively reentrant
+- Disables interrupts internally (???)
+
+................................................................................        VOID S_ExecKernelThread(KTHREAD_PROC    kp,
+				PVOID           pass_args);
+................................................................................
+
+Execute a thread of type KTHREAD_PROC. The scheduler will switch to it.
+
+- T2
+- Thread routine may reside in locked memory
+
+................................................................................	VOID S_Yield(VOID)
+................................................................................
+
+Use up all time slices and switch to next available task. This works with preemption off.
+
+	SAFETY
+	~~~~~~
+T2 only. Anything else is a fatal error.
+
+................................................................................
+	VOID S_Sched(PTASK pt)
+................................................................................
+
+Place task in the scheduled task chain and switch to a specific task immediately. This works for tasks that are already scheduled.
+
+Internally works by removing that task from the list and re-inserting it directly after the current task, and follows this with a yield to switch to the task.
+
+About:
+- T2
+- Turns off interrupts
+
+................................................................................
+	void S_Deactivate(TASK* pt)
+................................................................................
+
+Prevents the task from running. Internally it chops out the task block from the linked list. __NEVER CALL ON THE CURRENT TASK__. Self-deactivation makes no sense because another task would have to reschedue it, which is pointless when that other task could also deal with deactivating it. Doing so would also make it impossible for the scheduler to know which task is next.
+
+
+Safe in T2.
+
+................................................................................
+	int S_TaskInKernel(TASK* pt)
+................................................................................
+
+Returns 1 if the task is in kernel mode and active. Redundant for the current task because it obviously is in the kernel if it is calling this but does work.
+
+- T1,2
+
+................................................................................
+	VOID S_Terminate(TASK* pt);
+................................................................................
+
+Terminates any task and deallocates the task block. Do not use on current kernel thread.
+
+--------------------------------------------------------------------------------
+	Basic Concurrency Control
+--------------------------------------------------------------------------------
+
+................................................................................
+	void S_PreemptOff(void);
+	void S_PreemptOn(void);
+................................................................................
+
+Enable or disable preemption while the current task remains current. Count is maintained.
+
+Do not call anything that yields while inside.
+
+................................................................................
+	VOID S_WaitForExitKernel(TASK* task);
+................................................................................
+
+> Is this possible or necessary?
+
+This function will wait for another thread to not be in the kernel and the function pointer is called when true. The handler is not an instant event and has significant latency.
+
+Internally, this waits for the thread to be out of the kernel from within a non-preemptible context, and yields periodically to the specified process until it does. Expect significant delays for other processes if the operation the initial VM is busy with takes too long.
+
+If making DOS calls, this is useful when performing the call on the behalf of a task and its process instance. Using NULL as the task will use the initial task.
+
+- T2
+
+--------------------------------------------------------------------------------
+	Time Distribution
+--------------------------------------------------------------------------------
+
+S_IssueTimeSlices()
+S_RemoveTimeSlices()
+S_GetLoadAverage()
+S_HookIdle()
+
+................................................................................
+	short S_IssueTimeSlices(        TASK*	to,
+					TASK*	time_provider,
+					short	slices
+					);
+................................................................................
+
+Issues a time slice to a task by taking from another. Fails if there are none available.
+
+Return:
+- Actual issued slices
+- Zero if none left
+
+> If high precision is needed, disable preemption before checking load averages or the slices left in the idle thread.
+
+................................................................................
+	STAT S_RemoveTimeSlices(PTASK from, SHORT count);
+................................................................................
+
+Revokes time slices and gives them to the idle task. Essentially the inverse of S_IssueTimeSlices.
+
+................................................................................
+	unsigned S_GetLoadAverage(void);
+................................................................................
+
+Returns the total number of time slices granted divided by the total number of running tasks. Result should be considered approximate. This function does not iterate through tasks and is not slow.
+
+The load average is a value that represents how much CPU the average task is using.
+
+- T0, T1, and T2 safe.
+
+................................................................................
+	VOID S_HookIdle(IDLE newidle, IDLE* ptr_oldidle);
+................................................................................
+
+This allows for adding extra things to the idle task. Idle handler takes no arguments and returns nothing.
+
+- Handler can be in unlocked memory, but this is not a good idea.
+
+--------------------------------------------------------------------------------
+	Synchronization
+--------------------------------------------------------------------------------
+
+OS/90 has an enhanced mutex which queues exactly one task in a pointer to hand of control to as soon as the lock is released. This allows for a resource to be locked and unlocked very fast when there is a lack of interdependency between that resource and other shared resources, making it acceptable for anything high demand. The memory manager uses enhanced mutexes because of the isolated design of the memory manager.
+
+OS/90 also supports sempahore-guarded queue structures with more than one item. This is useful for when a thread is in the "background" and should handle a batch of requests rather than the low-latency enhanced mutex.
+
+The PAUSE instruction is encoded in all builds of OS/90. It is a `REP NOP` on older systems and significantly improves Pentium performance.
+
+> The best way to handle concurrency optimally is to test the performance.
+
+
+	Yield Mutex
+	~~~~~~~~~~~
+
+Use the Ymutex if in doubt. It will yield if the lock is held, and has no other semantics.
+
+The reason why yielding is used in the syncrhonization primitives is to allow T1 to acquire locks. Otherwise it would deadlock since nothing would release it.
+
+T0 is permitted to lock too because it is capable of yielding.
+
+	Enhanced Mutex
+	~~~~~~~~~~~~~~
+
+The enhanced mutex causes a yield to the next task on the list if locked to prevent wasting time slices; it does not hand control over to the other thing that is holding it for obvious reasons. If the lock is released, the task that is in the internal pointer, if active is immediately switched to.
+
+The first task to try to acquire while the pointer is zero does not simply yield, however, and is also disabled (chopped out of chain) so the scheduler does not even see it.
+
+It may be enhanced and usually better, but contention is even worse as other tasks may struggle to run if too many threads want the lock. Additionally, if the tasks using the same resource are dependent on other events, the performance is unpredictable.
+
+	Semaphore
+	~~~~~~~~~
+
+The OS/90 semaphore is a counter-based lock with a fixed-length FIFO queue. It is declared in C as an array containing the following 32-bit values:
+
+- Counter
+- Counter max
+- Queue entries
+
+The structure MUST be aligned at a 4-byte boundary.
+
+--------------------------------------------------------------------------------
+	Stopwatch
+--------------------------------------------------------------------------------
+
+OS/90 supports busy-waiting and asynchronous-dispatched time signals. As usual, the time quantum is always one milisecond. A 64-bit uptime counter is maintained by the kernel and is used for timing purposes.
+
+As stated previously, OS/90 is not real-time so the API described here should be considered approximate in most cases.
+
+1. VOID GetUptime(PQWORD out)
+2. STAT AcquireStopwatch
+
+Store the stopwatch dispatch routines in a fixed-length list. If a timer is unavailable, thread must wait. Maybe order it for performance?
